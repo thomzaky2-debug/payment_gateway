@@ -1,8 +1,10 @@
 # Android APKs
 
-These APKs are built against the live NilePay API at `https://nilepay-api.runasp.net`.
+Current release source targets Merchant v1.4.0 (version code 7) and Admin v1.4.1 (version code 8). Build fresh production-signed APKs before publishing either update. See [Android signing and builds](../mobile/README.md).
 
-- `nilepay-merchant-release.apk` is the signed v1.3.2 release build of the NilePay Merchant application, with a Play Store-style search header, tabs, horizontal sections, and dark/light themes (also published on the merchant portal at `/releases/nilepay-merchant.apk`).
+The older artifacts listed below are retained for reference and were built against `https://nilepay-api-v2.runasp.net`.
+
+- `nilepay-merchant-release.apk` is the historical v1.3.2 release-variant build signed with a debug certificate. The checked-in merchant portal download at `/releases/nilepay-merchant.apk` is the same historical build and must be replaced with the new signed artifact before promoting the mobile update.
 - `nilepay-detector-live-debug.apk` is the debug-signed merchant detector application.
 - `nilepay-admin-live-debug.apk` is the debug-signed administrator application.
 

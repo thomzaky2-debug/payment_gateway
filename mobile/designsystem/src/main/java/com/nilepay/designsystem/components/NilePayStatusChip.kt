@@ -45,7 +45,7 @@ enum class NilePayStatus {
             "UNDERPAID" -> Underpaid
             "EXPIRED_PAID", "LATE_PAYMENT" -> LatePayment
             "UNMATCHED" -> Unmatched
-            "HIGH_VALUE_REVIEW", "REVIEW" -> RiskReview
+            "HIGH_VALUE_REVIEW", "REVIEW", "PENDING_VERIFICATION" -> RiskReview
             "DUPLICATE_SUSPECT" -> DuplicateSuspect
             "HANDLE_MISMATCH" -> SenderMismatch
             "REJECTED" -> Rejected

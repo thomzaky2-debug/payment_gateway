@@ -36,6 +36,9 @@ function merchant(overrides: Partial<Client> = {}): Client {
     businessType: 'Retail',
     instapayHandle: 'store@instapay',
     instapayPaymentUrl: null,
+    vodafoneCashNumber: null,
+    vodafoneCashPaymentUrl: null,
+    vodafoneCashDeviceId: null,
     firstName: null,
     lastName: null,
     whatsappNumber: null,
@@ -109,6 +112,7 @@ function stubMatcherDb(t: test.TestContext, options: {
     mismatchedPayment: (db as any).mismatchedPayment,
     client: (db as any).client,
     webhookLog: (db as any).webhookLog,
+    customerInvoice: (db as any).customerInvoice,
     $transaction: (db as any).$transaction,
   }
   t.after(() => Object.assign(db as any, saved))
@@ -116,6 +120,7 @@ function stubMatcherDb(t: test.TestContext, options: {
   const calls = { updateMany: [] as any[], mismatched: [] as any[], findManyWhere: [] as any[], eventResults: [] as string[] }
   const client = merchant()
   ;(db as any).$transaction = async (cb: any) => cb(db)
+  ;(db as any).customerInvoice = { findFirst: async () => null }
   ;(db as any).client = { update: async () => client, findUniqueOrThrow: async () => client }
   ;(db as any).webhookLog = { create: async (args: any) => ({ id: 'wh', ...args.data }), findMany: async () => [] }
   ;(db as any).transaction = {
@@ -138,6 +143,9 @@ function stubMatcherDb(t: test.TestContext, options: {
     findFirstOrThrow: async () => null,
   }
   ;(db as any).incomingPaymentEvent = {
+    updateMany: async ({ where }: any) => ({
+      count: where.updatedAt && (options.existingEvent.updatedAt ?? options.existingEvent.createdAt) > where.updatedAt.lte ? 0 : 1,
+    }),
     create: async () => {
       if (options.existingEvent) throw Object.assign(new Error('unique'), { code: 'P2002' })
       return { id: 'evt_new' }
@@ -211,7 +219,10 @@ test('matcher routes a payer with several open checkouts of other amounts to rev
 test('matcher rejects a concurrent delivery of an event that is still being processed', async (t) => {
   const { client, calls } = stubMatcherDb(t, {
     amountCandidates: [checkout({ sessionId: 'open' })],
-    existingEvent: { id: 'evt_existing', result: 'PROCESSING', sessionId: null, createdAt: new Date() },
+    existingEvent: {
+      id: 'evt_existing', result: 'PROCESSING', sessionId: null,
+      createdAt: new Date(Date.now() - 10 * 60_000), updatedAt: new Date(),
+    },
   })
 
   const result = await processInstaPayNotification({ client, amountEgp: 100, senderHandle: 'payer@instapay', eventId: 'evt-5' })
@@ -316,8 +327,8 @@ test('mobile admin login enforces the owner email and throttles by IP regardless
   assert.equal(statuses[statuses.length - 1], 429)
 })
 
-test('merchant settings only accept a genuine InstaPay share link as the payment destination', async (t) => {
-  const saved = { session: (db as any).authSession, client: (db as any).client, transaction: (db as any).transaction }
+test('merchant settings validate InstaPay and optional Ana Vodafone payment links', async (t) => {
+  const saved = { authSession: (db as any).authSession, client: (db as any).client, transaction: (db as any).transaction }
   t.after(() => Object.assign(db as any, saved))
   const token = 'ims_hardening-session'
   const stored = merchant()
@@ -357,6 +368,20 @@ test('merchant settings only accept a genuine InstaPay share link as the payment
   assert.equal(ok.status, 200)
   assert.equal(lastUpdate.instapayPaymentUrl, 'https://ipn.eg/S/MyStore/instapay/TOK99')
   assert.equal(lastUpdate.instapayHandle, 'mystore@instapay')
+
+  const walletLink = 'http://vf.eg/vfcash?id=mt&qrId=TestQr01'
+  assert.equal((await put({ vodafoneCashPaymentUrl: walletLink })).status, 400)
+  assert.equal((await put({
+    vodafoneCashNumber: '01000000001', vodafoneCashPaymentUrl: 'https://unrelated.example/vfcash?id=mt&qrId=TestQr01',
+  })).status, 400)
+  assert.equal((await put({ vodafoneCashNumber: '01000000001', vodafoneCashPaymentUrl: walletLink })).status, 200)
+  assert.equal(lastUpdate.vodafoneCashPaymentUrl, 'https://vf.eg/vfcash?id=mt&qrId=TestQr01')
+  stored.vodafoneCashNumber = '01000000001'
+  stored.vodafoneCashPaymentUrl = lastUpdate.vodafoneCashPaymentUrl
+  assert.equal((await put({ vodafoneCashPaymentUrl: null })).status, 200)
+  assert.equal(lastUpdate.vodafoneCashPaymentUrl, null)
+  assert.equal((await put({ vodafoneCashNumber: '01000000002', vodafoneCashPaymentUrl: walletLink })).status, 200)
+  assert.equal(lastUpdate.vodafoneCashPaymentUrl, null)
 })
 
 test('a grace-period login cannot undo an admin suspension', async (t) => {

@@ -64,7 +64,7 @@ Gateway delivery retries use backoff of 1 minute, 5 minutes, 15 minutes, 1 hour 
 Stop the example and edit `.env` using the API origin shown in the merchant portal:
 
 ```dotenv
-NILEPAY_API_URL=https://nilepay-api.runasp.net
+NILEPAY_API_URL=https://nilepay-api-v2.runasp.net
 NILEPAY_API_KEY=YOUR_REAL_SERVER_SIDE_API_KEY
 NILEPAY_WEBHOOK_SECRET=YOUR_REAL_WEBHOOK_SECRET
 APP_URL=https://YOUR_MERCHANT_HTTPS_HOST

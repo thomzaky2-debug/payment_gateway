@@ -206,8 +206,8 @@ test('scheduler transitions overdue invoices and sends reminders', async () => {
     },
   ]
   const subs: any[] = [
-    { id: 'sub_1', status: 'ACTIVE' },
-    { id: 'sub_2', status: 'ACTIVE' },
+    { id: 'sub_1', clientId: 'cl_1', status: 'ACTIVE' },
+    { id: 'sub_2', clientId: 'cl_1', status: 'ACTIVE' },
   ]
   const webhooks: any[] = []
 
@@ -234,11 +234,19 @@ test('scheduler transitions overdue invoices and sends reminders', async () => {
     return inv
   }
 
-  const origSubUpdate = (db.customerSubscription as any).update
-  ;(db.customerSubscription as any).update = async ({ where, data }: any) => {
-    const sub = subs.find((s) => s.id === where.id)
+  const origInvUpdateMany = db.customerInvoice.updateMany
+  ;(db.customerInvoice as any).updateMany = async ({ where, data }: any) => {
+    const inv = invoices.find(i => i.id === where.id && i.clientId === where.clientId &&
+      i.status === where.status && i.dueDate < where.dueDate.lt)
+    if (inv) Object.assign(inv, data)
+    return { count: inv ? 1 : 0 }
+  }
+
+  const origSubUpdate = db.customerSubscription.updateMany
+  ;(db.customerSubscription as any).updateMany = async ({ where, data }: any) => {
+    const sub = subs.find(s => s.id === where.id && s.clientId === where.clientId && s.status === where.status)
     if (sub) Object.assign(sub, data)
-    return sub
+    return { count: sub ? 1 : 0 }
   }
 
   const origWebhookCreate = (db.webhookLog as any).create
@@ -263,6 +271,15 @@ test('scheduler transitions overdue invoices and sends reminders', async () => {
     const overdueWebhook = webhooks.find((w) => w.event === 'subscription.past_due')
     assert.ok(overdueWebhook)
 
+    // Simulate payment committing after the scheduler read its candidate.
+    const findCandidates = db.customerInvoice.findMany
+    overdueInv.status = 'PAID'
+    ;(db.customerInvoice as any).findMany = async () => [{ ...overdueInv, status: 'PENDING' }]
+    assert.equal(await processOverdueInvoices(now), 0)
+    assert.equal(overdueInv.status, 'PAID')
+    assert.equal(webhooks.filter(w => w.event === 'subscription.past_due').length, 1)
+    ;(db.customerInvoice as any).findMany = findCandidates
+
     // 2. Process upcoming reminders
     const remindersSent = await processUpcomingInvoiceReminders(now)
     assert.equal(remindersSent, 1)
@@ -276,7 +293,8 @@ test('scheduler transitions overdue invoices and sends reminders', async () => {
     ;(db.customerInvoice as any).findMany = origInvFindMany
     ;(db.customerInvoice as any).findUnique = origInvFindUnique
     ;(db.customerInvoice as any).update = origInvUpdate
-    ;(db.customerSubscription as any).update = origSubUpdate
+    ;(db.customerInvoice as any).updateMany = origInvUpdateMany
+    ;(db.customerSubscription as any).updateMany = origSubUpdate
     ;(db.webhookLog as any).create = origWebhookCreate
     ;(db as any).$transaction = origTransaction
   }

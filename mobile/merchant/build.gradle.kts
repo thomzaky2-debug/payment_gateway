@@ -16,9 +16,9 @@ android {
         applicationId = "com.nilepay.merchant"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.3.2"
-        buildConfigField("String", "API_BASE_URL", "\"https://nilepay-api.runasp.net/\"")
+        versionCode = 7
+        versionName = "1.4.0"
+        buildConfigField("String", "API_BASE_URL", "\"https://nilepay-api-v2.runasp.net/\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -39,12 +39,6 @@ android {
                 storePassword = keystorePassword
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
-            } else {
-                val debugKeystore = signingConfigs.getByName("debug")
-                storeFile = debugKeystore.storeFile
-                storePassword = debugKeystore.storePassword
-                this.keyAlias = debugKeystore.keyAlias
-                this.keyPassword = debugKeystore.keyPassword
             }
         }
     }
@@ -83,13 +77,11 @@ android {
 
 val verifyReleaseSigning by tasks.registering {
     doLast {
-        val requireProd = System.getenv("CI") == "true" || System.getenv("NILEPAY_REQUIRE_PROD_SIGNING") == "true"
-        if (requireProd) {
-            val signing = android.signingConfigs.getByName("release")
-            check(signing.storeFile?.isFile == true && !signing.storePassword.isNullOrBlank() &&
-                !signing.keyAlias.isNullOrBlank() && !signing.keyPassword.isNullOrBlank()) {
-                "Production signing is required in CI. Set all four NILEPAY_RELEASE_KEYSTORE_FILE, NILEPAY_RELEASE_KEYSTORE_PASSWORD, NILEPAY_RELEASE_KEY_ALIAS and NILEPAY_RELEASE_KEY_PASSWORD values."
-            }
+        val signing = android.signingConfigs.getByName("release")
+        check(signing.storeFile?.isFile == true && !signing.storePassword.isNullOrBlank() &&
+            !signing.keyAlias.isNullOrBlank() && !signing.keyAlias.equals("androiddebugkey", ignoreCase = true) &&
+            !signing.keyPassword.isNullOrBlank()) {
+            "A production release keystore is required. Set NILEPAY_RELEASE_KEYSTORE_FILE, NILEPAY_RELEASE_KEYSTORE_PASSWORD, NILEPAY_RELEASE_KEY_ALIAS and NILEPAY_RELEASE_KEY_PASSWORD."
         }
     }
 }

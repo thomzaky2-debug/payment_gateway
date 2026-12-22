@@ -4,7 +4,7 @@ This guide describes the implemented checkout API and the complete runnable exam
 
 ## API reference
 
-Use the API origin shown in your merchant Developers/Documentation page. The current hosted origin is `https://nilepay-api.runasp.net`; local development can use `http://localhost:3001`. Hosted checkout runs on the merchant frontend origin, not necessarily the API origin. Always use the returned `checkoutUrl`.
+Use the API origin shown in your merchant Developers/Documentation page. The current hosted origin is `https://nilepay-api-v2.runasp.net`; local development can use `http://localhost:3001`. Hosted checkout runs on the merchant frontend origin, not necessarily the API origin. Always use the returned `checkoutUrl`.
 
 ### Create checkout
 
@@ -85,6 +85,18 @@ Your server creates `POST /api/v1/checkout/create` with Bearer API authenticatio
 
 Fields: `amountEgp` is the EGP order total; if omitted and `items` are present, it is calculated from the items. `items` has at most 100 `{name,quantity,unitPrice,category?}` rows. Keep your amount consistent with the item total. `senderHandle` is the customer's real InstaPay handle; `note` is a human reference, not a trusted order identifier. `productCategory` is optional text up to 100 characters. `returnUrl` optionally specifies an HTTP(S) URL or local absolute path; use your HTTPS merchant return endpoint in production. It controls navigation only and is not proof of payment.
 
+### Vodafone Cash and hosted payment choice
+
+In merchant **Settings → Checkout**, save the Vodafone Cash receiving wallet. Select the NilePay Merchant detector that receives its SMS messages to match older VF-Cash receipts that omit the destination number.
+
+You can also paste the optional Ana Vodafone transfer link for that wallet, in the format `http://vf.eg/vfcash?id=mt&qrId=EXAMPLE`. NilePay saves it over HTTPS. The hosted checkout offers the link alongside the wallet number after the payer supplies their sending number.
+
+- Use `paymentMethod: "CUSTOMER_CHOICE"` to let the customer choose on the hosted checkout. The customer must provide the wallet number they will pay from before the Vodafone Cash instructions appear. A new checkout without a sender or explicit method also offers the choice when the merchant has configured Vodafone Cash.
+- Use `paymentMethod: "VODAFONE_CASH"` with `senderPhone` if your integration has already collected the payer’s wallet number. Redirect to `checkoutUrl` for transfer instructions.
+- Use `paymentMethod: "INSTAPAY"` for InstaPay only. Existing integrations that supply `senderHandle` continue using InstaPay by default.
+
+The status API and confirmation webhook include `paymentMethod`. Treat `PENDING_VERIFICATION` as pending. After checking the transfer reference, wallet and amount in Vodafone Cash history, the merchant accepts the payment in Review. Only the resulting `CONFIRMED` state can trigger fulfillment.
+
 ### Checkout retries
 
 Send an optional `Idempotency-Key` of 8–128 ASCII letters, digits, `.`, `_`, `:`, or `-`, scoped to your merchant account. Persist one key per order/payment attempt before calling the gateway. Repeating the same normalized request returns the same session without reserving additional quota; changing its amount, sender, note, items, category or return URL returns HTTP 409 `IDEMPOTENCY_CONFLICT`. The association lasts while the checkout record is retained; there is no automatic 24-hour reset. A retry after expiry still returns that checkout. Check its status, and create a deliberately new attempt/key for a replacement payment only after reconciling the original order. Never generate a timestamp or random key on every network retry.
@@ -113,7 +125,7 @@ Gateway delivery retries use backoff of 1 minute, 5 minutes, 15 minutes, 1 hour 
 Stop the example and edit `.env` using the API origin shown in the merchant portal:
 
 ```dotenv
-NILEPAY_API_URL=https://nilepay-api.runasp.net
+NILEPAY_API_URL=https://nilepay-api-v2.runasp.net
 NILEPAY_API_KEY=YOUR_REAL_SERVER_SIDE_API_KEY
 NILEPAY_WEBHOOK_SECRET=YOUR_REAL_WEBHOOK_SECRET
 APP_URL=https://YOUR_MERCHANT_HTTPS_HOST

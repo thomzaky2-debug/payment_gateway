@@ -75,6 +75,10 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
   const [businessName, setBusinessName] = useState('');
   const [instapayHandle, setInstapayHandle] = useState('');
   const [instapayPaymentUrl, setInstapayPaymentUrl] = useState('');
+  const [vodafoneCashNumber, setVodafoneCashNumber] = useState('');
+  const [vodafoneCashPaymentUrl, setVodafoneCashPaymentUrl] = useState('');
+  const [vodafoneCashDeviceId, setVodafoneCashDeviceId] = useState('');
+  const [walletDetectors, setWalletDetectors] = useState<{ deviceId: string; name?: string; revokedAt?: string | null }[]>([]);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [checkoutTtlMin, setCheckoutTtlMin] = useState(10);
   const [webhookSecret, setWebhookSecret] = useState('');
@@ -191,6 +195,12 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
         setProfileImageData(s.profileImageData || null);
         setInstapayHandle(s.instapayHandle || '');
         setInstapayPaymentUrl(s.instapayPaymentUrl || '');
+        setVodafoneCashNumber(s.vodafoneCashNumber || '');
+        setVodafoneCashPaymentUrl(s.vodafoneCashPaymentUrl || '');
+        const detectors: typeof walletDetectors = res.devices || [];
+        setVodafoneCashDeviceId(detectors.some(d => d.deviceId === s.vodafoneCashDeviceId && !d.revokedAt)
+          ? s.vodafoneCashDeviceId : '');
+        setWalletDetectors(detectors);
         setWebhookUrl(s.webhookUrl || '');
         setCheckoutTtlMin(s.checkoutTtlMin || 10);
         setWebhookSecret(s.webhookSecret || '');
@@ -286,12 +296,21 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
     try {
       if (activeTab === 'notifications') return;
       const payload = activeTab === 'general' ? { businessName }
-        : activeTab === 'checkout' ? { instapayHandle: instapayHandle.trim(), instapayPaymentUrl, checkoutTtlMin: Number(checkoutTtlMin) }
+        : activeTab === 'checkout' ? {
+          instapayHandle: instapayHandle.trim(), instapayPaymentUrl, checkoutTtlMin: Number(checkoutTtlMin),
+          vodafoneCashNumber: vodafoneCashNumber.trim() || null, vodafoneCashDeviceId: vodafoneCashDeviceId || null,
+          vodafoneCashPaymentUrl: vodafoneCashNumber.trim() ? vodafoneCashPaymentUrl.trim() || null : null,
+        }
         : activeTab === 'webhooks' ? { webhookUrl }
         : { autoAcceptOverpaid, overpaidMaxExcessEgp: overpaidMaxExcessEgp !== '' && overpaidMaxExcessEgp != null ? Number(overpaidMaxExcessEgp) : null, underpaidToleranceEnabled, underpaidToleranceEgp: Number(underpaidToleranceEgp) || 0 };
       const res = await settingsApi.update(payload);
 
       if (res.ok) {
+        if (activeTab === 'checkout' && res.settings) {
+          setVodafoneCashNumber(res.settings.vodafoneCashNumber || '');
+          setVodafoneCashPaymentUrl(res.settings.vodafoneCashPaymentUrl || '');
+          setVodafoneCashDeviceId(res.settings.vodafoneCashDeviceId || '');
+        }
         setSaved(true);
         setLastRefreshedAt(new Date());
         if (showToast) {
@@ -1132,6 +1151,37 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div style={{ ...subcard({ padding: '14px 16px' }), display: 'grid', gap: '8px' }}>
+                    <label htmlFor="vodafone-wallet" style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary }}>
+                      {isRtl ? 'محفظة فودافون كاش للاستلام' : 'Vodafone Cash receiving wallet'}
+                    </label>
+                    <input id="vodafone-wallet" type="tel" dir="ltr" value={vodafoneCashNumber}
+                      placeholder="01XXXXXXXXX" maxLength={32} style={inputStyle}
+                      onChange={e => setVodafoneCashNumber(e.target.value)} />
+                    <small style={{ color: textSecondary }}>
+                      {isRtl ? 'احفظ رقم المحفظة لتفعيل فودافون كاش أو اتركه فارغاً لتعطيله.' : 'Save a wallet number to enable Vodafone Cash. Clear it to disable the method.'}
+                    </small>
+                    {vodafoneCashNumber.trim() && <>
+                      <label htmlFor="vodafone-payment-link" style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary }}>
+                        {isRtl ? 'رابط التحويل من أنا فودافون (اختياري)' : 'Ana Vodafone transfer link (optional)'}
+                      </label>
+                      <input id="vodafone-payment-link" type="url" dir="ltr" value={vodafoneCashPaymentUrl}
+                        placeholder="http://vf.eg/vfcash?id=mt&qrId=EXAMPLE" maxLength={512} style={inputStyle}
+                        onChange={e => setVodafoneCashPaymentUrl(e.target.value)} />
+                      <small style={{ color: textSecondary }}>
+                        {isRtl ? 'الصق رابط التحويل الخاص برقم المحفظة أعلاه من تطبيق أنا فودافون.' : 'Paste the Ana Vodafone transfer link for the wallet number above.'}
+                      </small>
+                      <label htmlFor="vodafone-detector" style={{ fontSize: '12.5px', color: textPrimary }}>
+                        {isRtl ? 'الجهاز الذي يستقبل رسائل هذه المحفظة' : 'Detector that receives this wallet’s SMS'}
+                      </label>
+                      <select id="vodafone-detector" style={inputStyle} value={vodafoneCashDeviceId} onChange={e => setVodafoneCashDeviceId(e.target.value)}>
+                        <option value="">{isRtl ? 'اختياري للرسائل التي تعرض رقم الاستلام' : 'Optional for receipts that show the receiving wallet'}</option>
+                        {walletDetectors.filter(d => !d.revokedAt).map(d => (
+                          <option key={d.deviceId} value={d.deviceId}>{d.name || d.deviceId}</option>
+                        ))}
+                      </select>
+                    </>}
+                  </div>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                       <label style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary, margin: 0 }}>

@@ -34,7 +34,7 @@ async function requireApiKey(req: Request, res: Response, next: () => void) {
 v1CheckoutRouter.post('/create', requireApiKey, async (req: Request, res: Response) => {
   try {
     const client = (req as unknown as { client: any }).client
-    const { amountEgp, senderHandle, note, productCategory, items, products, returnUrl, redirectUrl, storeUrl } = req.body
+    const { amountEgp, senderHandle, senderPhone, paymentMethod, note, productCategory, items, products, returnUrl, redirectUrl, storeUrl } = req.body
     const orderItems = items ?? products
     const finalReturnUrl = returnUrl || redirectUrl || storeUrl || undefined
 
@@ -43,6 +43,8 @@ v1CheckoutRouter.post('/create', requireApiKey, async (req: Request, res: Respon
       idempotencyKey: req.get('Idempotency-Key'),
       amountEgp: amountEgp != null && !isNaN(Number(amountEgp)) ? Number(amountEgp) : undefined,
       senderHandle,
+      senderPhone,
+      paymentMethod,
       note,
       productCategory,
       items: orderItems,
@@ -87,6 +89,7 @@ v1CheckoutRouter.get('/status', requireApiKey, async (req: Request, res: Respons
         items: tx.items ?? null,
         currency: tx.currency,
         senderHandle: tx.senderHandle,
+        paymentMethod: tx.paymentMethod,
         recipientHandle: tx.recipientHandle,
         detectedRef: tx.detectedRef,
         detectedAt: tx.detectedAt?.toISOString() ?? null,

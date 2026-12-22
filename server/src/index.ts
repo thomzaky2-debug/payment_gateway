@@ -58,8 +58,11 @@ const ADMIN_URL = process.env.ADMIN_URL || CLIENT_URL
 async function checkPortalSchema() {
   await db.$queryRaw`
     SELECT c."suspendedAt", t."items", t."returnUrl", t."idempotencyKeyHash",
-           s."stepUpExpiresAt", i."id"
-    FROM "Client" c, "Transaction" t, "AuthSession" s, "CustomerInvoice" i
+           s."stepUpExpiresAt", i."id", c."vodafoneCashNumber", c."vodafoneCashDeviceId", c."vodafoneCashPaymentUrl",
+           t."paymentMethod", t."paymentMethodSelectedAt", t."allowPaymentChoice",
+           e."paymentMethod", m."paymentMethod"
+    FROM "Client" c, "Transaction" t, "AuthSession" s, "CustomerInvoice" i,
+         "IncomingPaymentEvent" e, "MismatchedPayment" m
     LIMIT 0
   `
 }

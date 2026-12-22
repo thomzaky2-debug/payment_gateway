@@ -244,7 +244,7 @@ private fun MerchantWorkspace(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (true) {
             withContext(Dispatchers.IO) {
-                val events = DetectionDatabase.get(context).events().all()
+                val events = session.detectionMerchantKey?.let { DetectionDatabase.get(context).events().forMerchant(it) }.orEmpty()
                 queuedEvents = events.size
                 attentionEvents = events.count { it.needsAttention }
                 uploadError = events.mapNotNull { it.lastError }.distinct().joinToString("; ").ifBlank { null }
@@ -286,9 +286,9 @@ private fun MerchantWorkspace(
             .onSuccess { payments = it; paymentsError = null }
             .onFailure { paymentsError = it.message }
         withContext(Dispatchers.IO) {
-            val dao = DetectionDatabase.get(context).events()
-            queuedEvents = dao.count()
-            attentionEvents = dao.attentionCount()
+            val events = session.detectionMerchantKey?.let { DetectionDatabase.get(context).events().forMerchant(it) }.orEmpty()
+            queuedEvents = events.size
+            attentionEvents = events.count { it.needsAttention }
         }
         loading = false
     }
@@ -1178,7 +1178,11 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                                 .padding(12.dp)
                         ) {
                             Text(
-                                stringResource(if (payment.source == "unmatched") R.string.payment_unmatched_hint else R.string.payment_review_hint),
+                                stringResource(when {
+                                    payment.status == "PENDING_VERIFICATION" -> R.string.vodafone_review_hint
+                                    payment.source == "unmatched" -> R.string.payment_unmatched_hint
+                                    else -> R.string.payment_review_hint
+                                }),
                                 style = NilePayTheme.typography.bodyMedium,
                                 color = NilePayTheme.colors.onSurface
                             )
@@ -1194,6 +1198,9 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                     NilePayCard(contentPadding = PaddingValues(12.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DetailRow(stringResource(R.string.payment_sender), payment.sender)
+                            if (payment.paymentMethod == "VODAFONE_CASH") {
+                                DetailRow(stringResource(R.string.payment_method), stringResource(R.string.vodafone_cash))
+                            }
                             DetailRow(stringResource(R.string.payment_status), status)
                             DetailRow(stringResource(R.string.product_category), categoryText)
                             DetailRow(stringResource(R.string.payment_expected), amount(payment.expectedAmountEgp))

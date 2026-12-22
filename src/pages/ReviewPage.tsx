@@ -85,6 +85,7 @@ type CaseType =
   | 'ALL'
   | 'UNDERPAID'
   | 'OVERPAID'
+  | 'PENDING_VERIFICATION'
   | 'LATE_PAYMENT'
   | 'HANDLE_MISMATCH'
   | 'DUPLICATE_SUSPECT'
@@ -96,6 +97,7 @@ function parseCaseTypeFromSubPath(sub?: string): CaseType {
   const clean = sub.toLowerCase().replace(/[-_]/g, '');
   if (clean.includes('underpaid')) return 'UNDERPAID';
   if (clean.includes('overpaid')) return 'OVERPAID';
+  if (clean === 'vodafone') return 'PENDING_VERIFICATION';
   if (clean.includes('late') || clean.includes('expired')) return 'LATE_PAYMENT';
   if (clean.includes('handle') || clean.includes('sender')) return 'HANDLE_MISMATCH';
   if (clean.includes('dup')) return 'DUPLICATE_SUSPECT';
@@ -110,6 +112,8 @@ function subPathFromCaseType(caseType: CaseType): string {
       return 'underpaid';
     case 'OVERPAID':
       return 'overpaid';
+    case 'PENDING_VERIFICATION':
+      return 'vodafone';
     case 'LATE_PAYMENT':
       return 'late';
     case 'HANDLE_MISMATCH':
@@ -132,6 +136,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
   const [mismatched, setMismatched] = useState<any[]>([]);
   const [underpaid, setUnderpaid] = useState<any[]>([]);
   const [overpaid, setOverpaid] = useState<any[]>([]);
+  const [pendingVerification, setPendingVerification] = useState<any[]>([]);
   const [latePayments, setLatePayments] = useState<any[]>([]);
   const [expiredCheckouts, setExpiredCheckouts] = useState<any[]>([]);
   const [handleMismatch, setHandleMismatch] = useState<any[]>([]);
@@ -173,6 +178,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
         setMismatched(data.reviewQueue.mismatched || []);
         setUnderpaid(data.reviewQueue.underpaid || []);
         setOverpaid(data.reviewQueue.overpaid || []);
+        setPendingVerification(data.reviewQueue.pendingVerification || []);
         setLatePayments(data.reviewQueue.latePayments || []);
         setExpiredCheckouts(data.reviewQueue.expiredCheckouts || []);
         setHandleMismatch(data.reviewQueue.handleMismatch || []);
@@ -201,6 +207,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     mismatched.length +
     underpaid.length +
     overpaid.length +
+    pendingVerification.length +
     latePayments.length +
     handleMismatch.length +
     duplicateSuspect.length +
@@ -236,6 +243,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
   // Filtered lists
   const filteredUnderpaid = useMemo(() => underpaid.filter(matchesSearch), [underpaid, searchQuery]);
   const filteredOverpaid = useMemo(() => overpaid.filter(matchesSearch), [overpaid, searchQuery]);
+  const filteredVerification = useMemo(() => pendingVerification.filter(matchesSearch), [pendingVerification, searchQuery]);
   const filteredLate = useMemo(() => lateAndExpiredList.filter(matchesSearch), [lateAndExpiredList, searchQuery]);
   const filteredHandle = useMemo(() => handleMismatch.filter(matchesSearch), [handleMismatch, searchQuery]);
   const filteredDuplicate = useMemo(() => duplicateSuspect.filter(matchesSearch), [duplicateSuspect, searchQuery]);
@@ -249,7 +257,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     (activeTab === 'ALL' || activeTab === 'HIGH_VALUE_REVIEW' ? filteredRisk.length : 0) +
     (activeTab === 'ALL' || activeTab === 'UNMATCHED' ? filteredMismatched.length : 0) +
     (activeTab === 'ALL' || activeTab === 'UNDERPAID' ? filteredUnderpaid.length : 0) +
-    (activeTab === 'ALL' || activeTab === 'OVERPAID' ? filteredOverpaid.length : 0);
+    (activeTab === 'ALL' || activeTab === 'OVERPAID' ? filteredOverpaid.length : 0) +
+    (activeTab === 'ALL' || activeTab === 'PENDING_VERIFICATION' ? filteredVerification.length : 0);
 
   // Handler for Confirm / Accept
   const handleConfirmSession = (item: any, caseTitle: string) => {
@@ -277,12 +286,17 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       }
     };
 
+    const walletCheck = item.paymentMethod === 'VODAFONE_CASH'
+      ? (isRtl
+        ? 'هل تحققت من رقم العملية والمبلغ في سجل محفظة فودافون كاش؟ سيؤدي التأكيد إلى إتمام الطلب.'
+        : 'Have you verified the reference and amount in your Vodafone Cash wallet history? Confirming will complete the order.')
+      : null;
     if (!showConfirm) {
       if (
         window.confirm(
-          isRtl
+          walletCheck ?? (isRtl
             ? `تأكيد الجلسة ${item.sessionId} بمبلغ ${detected.toFixed(2)} EGP؟`
-            : `Confirm session ${item.sessionId} for ${detected.toFixed(2)} EGP?`
+            : `Confirm session ${item.sessionId} for ${detected.toFixed(2)} EGP?`)
         )
       ) {
         void executeConfirm();
@@ -292,9 +306,9 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
 
     showConfirm({
       title: isRtl ? `تأكيد المعاملة (${caseTitle})` : `Accept & Confirm (${caseTitle})`,
-      message: isRtl
+      message: walletCheck ?? (isRtl
         ? `هل أنت متأكد من رغبتك في اعتماد الجلسة ${item.sessionId} كمؤكدة بمبلغ ${detected.toFixed(2)} EGP؟ سيتم إتمام الطلب وتفعيل إشعار الويب هوك الخاص بك.`
-        : `Are you sure you want to mark session ${item.sessionId} as CONFIRMED for ${detected.toFixed(2)} EGP? This will complete the order and trigger your webhook callback.`,
+        : `Are you sure you want to mark session ${item.sessionId} as CONFIRMED for ${detected.toFixed(2)} EGP? This will complete the order and trigger your webhook callback.`),
       confirmLabel: isRtl ? 'قبول وتأكيد' : 'Accept & Confirm',
       cancelLabel: isRtl ? 'إلغاء' : 'Cancel',
       variant: 'warning',
@@ -448,6 +462,18 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       color: '#10b981',
       lightBg: '#ecfdf5',
       darkBg: 'rgba(16, 185, 129, 0.15)',
+    },
+    {
+      type: 'PENDING_VERIFICATION' as CaseType,
+      labelEn: 'Vodafone Cash',
+      labelAr: 'فودافون كاش',
+      cardTitleEn: 'Vodafone Cash review',
+      cardTitleAr: 'مراجعة فودافون كاش',
+      count: pendingVerification.length,
+      icon: AlertCircle,
+      color: '#d97706',
+      lightBg: '#fffbeb',
+      darkBg: 'rgba(217, 119, 6, 0.15)',
     },
   ];
 
@@ -1165,6 +1191,12 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               )}
             </div>
 
+            {item.paymentMethod === 'VODAFONE_CASH' && item.recipientHandle && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <span>{isRtl ? 'المحفظة المستلمة' : 'Receiving wallet'}</span>
+                <strong dir="ltr" style={{ fontFamily: 'monospace' }}>{item.recipientHandle}</strong>
+              </div>
+            )}
             {item.detectedRef && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8' }}>REF:</span>
@@ -2044,6 +2076,28 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
             </div>
           )}
 
+          {(activeTab === 'ALL' || activeTab === 'PENDING_VERIFICATION') && filteredVerification.length > 0 && (
+            <div>
+              <h3 style={{ fontSize: '15px', fontWeight: 800, color: textPrimary }}>
+                {isRtl ? 'تحويلات فودافون كاش بانتظار التحقق' : 'Vodafone Cash transfers awaiting verification'}
+              </h3>
+              <div className="review-cards-grid">
+                {filteredVerification.map((item, index) => renderTransactionCard(item, index, {
+                  badgeText: 'VODAFONE CASH',
+                  badgeColor: '#d97706',
+                  badgeBg: isDark ? 'rgba(217, 119, 6, 0.15)' : '#fffbeb',
+                  badgeBorder: '#fbbf24',
+                  actionLabel: isRtl ? 'تم التحقق — تأكيد الدفع' : 'Verified in wallet — confirm',
+                  actionIcon: <Check size={14} />,
+                  caseTitle: isRtl ? 'تحويل فودافون كاش' : 'Vodafone Cash transfer',
+                  icon: <AlertCircle size={12} />,
+                  explanationEn: 'Verify the reference and amount in your wallet history before confirming.',
+                  explanationAr: 'تحقق من رقم العملية والمبلغ في سجل محفظتك قبل التأكيد.',
+                }))}
+              </div>
+            </div>
+          )}
+
           {/* Section: Unmatched Direct Transfers */}
           {(activeTab === 'ALL' || activeTab === 'UNMATCHED') && filteredMismatched.length > 0 && (
             <div>
@@ -2114,7 +2168,9 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                           }}
                         >
                           <HelpCircle size={12} />
-                          <span>ORPHAN TRANSFER</span>
+                          <span>{item.paymentMethod === 'VODAFONE_CASH'
+                            ? (isRtl ? 'تحويل فودافون كاش غير مطابق' : 'UNMATCHED VODAFONE CASH')
+                            : 'ORPHAN TRANSFER'}</span>
                         </span>
                         <span style={{ fontSize: '11px', fontWeight: 700, color: isDark ? '#64748b' : '#94a3b8', fontFamily: 'monospace' }}>
                           #{index + 1}

@@ -49,6 +49,9 @@ model Client {
   businessType       String?
   instapayHandle     String
   instapayPaymentUrl String?
+  vodafoneCashNumber String? @unique
+  vodafoneCashPaymentUrl String?
+  vodafoneCashDeviceId String?
 
   // Self-registration contact & credentials
   firstName      String?
@@ -151,6 +154,7 @@ model IncomingPaymentEvent {
   clientId     String
   client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
   reference    String?
+  paymentMethod String   @default("INSTAPAY")
   senderHandle String
   amountCents  Int
   occurredAt   DateTime?
@@ -252,6 +256,9 @@ model Transaction {
 
   senderHandle    String
   recipientHandle String
+  paymentMethod String @default("INSTAPAY")
+  paymentMethodSelectedAt DateTime?
+  allowPaymentChoice Boolean @default(false)
 
   amountEgp   Float
   amountCents Int?
@@ -287,6 +294,7 @@ model Transaction {
   @@index([clientId, purpose, status])
   @@index([clientId, senderHandle, amountEgp, status])
   @@index([clientId, senderHandle, amountCents, status])
+  @@index([clientId, paymentMethod, recipientHandle, senderHandle, amountCents, status])
   @@index([status, expiresAt])
   @@index([deepLinkToken])
   @@index([createdAt])
@@ -337,6 +345,7 @@ model MismatchedPayment {
   amountEgp    Float
   amountCents  Int?
   reference    String?
+  paymentMethod String @default("INSTAPAY")
   status       String   @default("UNMATCHED") // UNMATCHED | RESOLVED
   createdAt    DateTime @default(now())
 

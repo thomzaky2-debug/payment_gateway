@@ -206,6 +206,9 @@ export const settingsApi = {
     businessName?: string
     instapayHandle?: string
     instapayPaymentUrl?: string
+    vodafoneCashNumber?: string | null
+    vodafoneCashDeviceId?: string | null
+    vodafoneCashPaymentUrl?: string | null
     webhookUrl?: string
     checkoutTtlMin?: number
     autoAcceptOverpaid?: boolean

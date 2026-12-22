@@ -532,6 +532,8 @@ test('eventId replay is deduplicated and creates only one confirmed transaction'
       webhookLog: {
         create: async () => ({ id: 'wh_outbox_1' }),
       },
+      customerInvoice: { findFirst: async () => null },
+      incomingPaymentEvent: { update: (db as any).incomingPaymentEvent.update },
     })
   }
 

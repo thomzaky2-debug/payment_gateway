@@ -1,12 +1,26 @@
 import { Router, Request, Response } from 'express'
 import { authenticateByDetectToken } from '../services/authService.js'
 import { authenticateByDeviceToken } from '../services/deviceService.js'
-import { processInstaPayNotification } from '../services/matcherService.js'
+import { NotificationInputError, processInstaPayNotification } from '../services/matcherService.js'
 import { getRequestIp } from '../middleware/authToken.js'
-import { safeErrorMessage } from '../lib/safeError.js'
 import type { Client } from '@prisma/client'
+import { recordVodafoneCashReceipt } from '../services/vodafoneCashService.js'
 
 export const webhookRouter = Router()
+
+webhookRouter.post('/vodafone-cash', async (req, res) => {
+  try {
+    const token = req.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+    if (!token) return res.status(401).json({ ok: false, error: 'Device credentials required.' })
+    const auth = await authenticateByDeviceToken(token, getRequestIp(req))
+    if (!auth.success) return res.status(401).json({ ok: false, error: 'Invalid detector credentials.' })
+    const status = await recordVodafoneCashReceipt(auth.client, auth.device, req.body ?? {})
+    if (status === 'INVALID') return res.status(400).json({ ok: false, error: 'Invalid receipt fields.' })
+    return res.json({ ok: true, status })
+  } catch {
+    return res.status(503).json({ ok: false, error: 'Could not record receipt. Retry later.' })
+  }
+})
 
 /**
  * Android Detector Webhook Ingestion Endpoint
@@ -76,7 +90,7 @@ webhookRouter.post('/instapay', async (req: Request, res: Response) => {
       appVersion,
       androidVersion,
       eventId,
-    } = req.body
+    } = req.body ?? {}
 
     const result = await processInstaPayNotification({
       client,
@@ -92,12 +106,16 @@ webhookRouter.post('/instapay', async (req: Request, res: Response) => {
       eventId: eventId || req.get('x-instapay-event-id') || null,
     })
 
+    if (result.reason === 'DUPLICATE_IN_FLIGHT') {
+      return res.status(503).json({ ok: false, error: 'This receipt is being processed. Retry later.' })
+    }
     return res.json(result)
   } catch (err: unknown) {
+    if (err instanceof NotificationInputError) return res.status(400).json({ ok: false, error: err.message })
     console.error('[webhook/instapay] Processing error:', err)
-    return res.status(400).json({
+    return res.status(503).json({
       ok: false,
-      error: safeErrorMessage(err, 'Notification processing failed'),
+      error: 'Could not record receipt. Retry later.',
     })
   }
 })

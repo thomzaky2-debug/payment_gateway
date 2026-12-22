@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 export class NilePayClient {
-  constructor({ apiKey, baseUrl = 'https://nilepay-api.runasp.net', fetchImpl = fetch }) {
+  constructor({ apiKey, baseUrl = 'https://nilepay-api-v2.runasp.net', fetchImpl = fetch }) {
     if (!apiKey) throw new Error('apiKey is required');
     this.apiKey = apiKey;
     this.baseUrl = baseUrl.replace(/\/$/, '');

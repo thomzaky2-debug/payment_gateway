@@ -19,7 +19,7 @@ class AdminPortalPolicyTest {
         }
     }
     @Test fun allowsNormalExternalLinksButBlocksExecutableAndLocalSchemes() {
-        listOf("https://nilepay-api.runasp.net/privacy", "mailto:support@example.com", "tel:+201000000000").forEach {
+        listOf("https://nilepay-api-v2.runasp.net/privacy", "mailto:support@example.com", "tel:+201000000000").forEach {
             assertTrue(it, AdminPortalPolicy.canOpenExternally(it))
         }
         listOf("http://example.com", "javascript:alert(1)", "file:///private", "content://private", "intent://launch", "https://user:pass@example.com").forEach {

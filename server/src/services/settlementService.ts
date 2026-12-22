@@ -6,6 +6,8 @@ export interface ConfirmOrdinaryCheckoutInput {
   transactionId: string
   clientId: string
   allowedStatuses: string[]
+  paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH'
+  incomingEventId?: string
   senderHandle?: string
   detectedRef?: string | null
   detectedAt?: Date
@@ -38,6 +40,7 @@ export async function enqueueWebhookOutbox(txDb: any, transaction: any, client: 
       sessionId: transaction.sessionId,
       senderHandle: transaction.senderHandle,
       recipientHandle: transaction.recipientHandle,
+      paymentMethod: transaction.paymentMethod,
       amountEgp: transaction.amountEgp,
       detectedAmountEgp: transaction.detectedAmountEgp,
       currency: transaction.currency,
@@ -92,43 +95,41 @@ export async function enqueueSubscriptionWebhookOutbox(txDb: any, client: any, e
 }
 
 async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, client: any, paidAt: Date) {
-  try {
-    const linkedInvoice = await txDb.customerInvoice.findFirst({
-      where: {
-        OR: [
-          { sessionId: transaction.sessionId },
-          { transactionId: transaction.id },
-        ],
-        status: { in: ['PENDING', 'OVERDUE'] },
-      },
-      include: { subscription: true },
+  const linkedInvoice = await txDb.customerInvoice.findFirst({
+    where: {
+      clientId: transaction.clientId,
+      OR: [
+        { sessionId: transaction.sessionId },
+        { transactionId: transaction.id },
+      ],
+      status: { in: ['PENDING', 'OVERDUE'] },
+    },
+  })
+  if (!linkedInvoice) return
+
+  const changed = await txDb.customerInvoice.updateMany({
+    where: { id: linkedInvoice.id, clientId: transaction.clientId, status: { in: ['PENDING', 'OVERDUE'] } },
+    data: { status: 'PAID', paidAt },
+  })
+  if (!changed.count) return
+
+  if (linkedInvoice.subscriptionId) {
+    await txDb.customerSubscription.updateMany({
+      where: { id: linkedInvoice.subscriptionId, clientId: transaction.clientId, status: 'PAST_DUE' },
+      data: { status: 'ACTIVE' },
     })
-    if (linkedInvoice) {
-      await txDb.customerInvoice.update({
-        where: { id: linkedInvoice.id },
-        data: { status: 'PAID', paidAt },
-      })
-      if (linkedInvoice.subscriptionId) {
-        await txDb.customerSubscription.update({
-          where: { id: linkedInvoice.subscriptionId },
-          data: { status: 'ACTIVE' },
-        })
-      }
-      await enqueueSubscriptionWebhookOutbox(txDb, client, 'subscription.invoice_paid', {
-        invoiceId: linkedInvoice.id,
-        invoiceNumber: linkedInvoice.invoiceNumber,
-        subscriptionId: linkedInvoice.subscriptionId,
-        customerName: linkedInvoice.customerName,
-        customerEmail: linkedInvoice.customerEmail,
-        amountEgp: linkedInvoice.amountEgp,
-        paidAt: paidAt.toISOString(),
-        transactionId: transaction.id,
-        sessionId: transaction.sessionId,
-      })
-    }
-  } catch (invErr) {
-    console.warn('[settlement] Customer invoice auto-reconciliation warning:', invErr)
   }
+  await enqueueSubscriptionWebhookOutbox(txDb, client, 'subscription.invoice_paid', {
+    invoiceId: linkedInvoice.id,
+    invoiceNumber: linkedInvoice.invoiceNumber,
+    subscriptionId: linkedInvoice.subscriptionId,
+    customerName: linkedInvoice.customerName,
+    customerEmail: linkedInvoice.customerEmail,
+    amountEgp: linkedInvoice.amountEgp,
+    paidAt: paidAt.toISOString(),
+    transactionId: transaction.id,
+    sessionId: transaction.sessionId,
+  })
 }
 
 /**
@@ -153,6 +154,7 @@ export async function confirmOrdinaryCheckout(
         clientId: input.clientId,
         purpose: 'CHECKOUT',
         subscriptionPlanName: null,
+        ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}),
         status: { in: input.allowedStatuses },
       },
       data: {
@@ -186,6 +188,12 @@ export async function confirmOrdinaryCheckout(
       where: { id: input.transactionId },
     })
     const client = await txDb.client.findUniqueOrThrow({ where: { id: input.clientId } })
+    if (input.incomingEventId) {
+      await txDb.incomingPaymentEvent.update({
+        where: { id: input.incomingEventId, clientId: input.clientId, result: 'PROCESSING' },
+        data: { result: 'CONFIRMED', sessionId: transaction.sessionId },
+      })
+    }
     await enqueueWebhookOutbox(txDb, transaction, client)
     await reconcileLinkedCustomerInvoice(txDb, transaction, client, input.detectedAt || new Date())
     return { transaction, newlyConfirmed: true }

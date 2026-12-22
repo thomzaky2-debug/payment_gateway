@@ -5,7 +5,7 @@ import time
 import requests
 
 class NilePayClient:
-    def __init__(self, api_key, base_url="https://nilepay-api.runasp.net", session=None):
+    def __init__(self, api_key, base_url="https://nilepay-api-v2.runasp.net", session=None):
         if not api_key: raise ValueError("api_key is required")
         self.api_key, self.base_url, self.session = api_key, base_url.rstrip("/"), session or requests.Session()
     def create_checkout(self, payload, idempotency_key):

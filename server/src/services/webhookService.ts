@@ -16,6 +16,7 @@ export interface WebhookPayload {
     sessionId: string
     senderHandle: string
     recipientHandle: string
+    paymentMethod?: string
     amountEgp: number
     detectedAmountEgp?: number | null
     currency: string

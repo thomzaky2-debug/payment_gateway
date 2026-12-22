@@ -113,9 +113,12 @@ interface CheckoutData {
   returnUrl?: string | null;
   recipientHandle: string;
   senderHandle: string;
+  paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH';
+  canChoosePaymentMethod?: boolean;
+  requiresPaymentSelection?: boolean;
   amountEgp: number;
   currency: string;
-  status: 'PENDING' | 'CONFIRMED' | 'EXPIRED' | 'UNDERPAID';
+  status: 'PENDING' | 'CONFIRMED' | 'EXPIRED' | 'UNDERPAID' | 'PENDING_VERIFICATION' | 'REJECTED';
   deepLinkUrl: string;
   expiresAt: string;
   secondsRemaining: number;
@@ -157,6 +160,8 @@ export function CheckoutPayPage() {
 
   // Customer InstaPay Sender Handle state
   const [senderInput, setSenderInput] = useState<string>('');
+  const [chooseVodafone, setChooseVodafone] = useState(false);
+  const [walletInput, setWalletInput] = useState('');
   const [isEditingSender, setIsEditingSender] = useState<boolean>(false);
   const [isSavingSender, setIsSavingSender] = useState<boolean>(false);
   const [senderSaveSuccess, setSenderSaveSuccess] = useState<boolean>(false);
@@ -329,7 +334,13 @@ export function CheckoutPayPage() {
       });
       const data = await res.json();
       if (data.ok && data.senderHandle) {
-        setCheckout((prev) => (prev ? { ...prev, senderHandle: data.senderHandle } : null));
+        setCheckout(prev => prev && ({
+          ...prev,
+          senderHandle: data.senderHandle,
+          deepLinkUrl: data.deepLinkUrl ?? prev.deepLinkUrl,
+          canChoosePaymentMethod: false,
+          requiresPaymentSelection: false,
+        }));
         setSenderInput(data.senderHandle.replace(/@instapay$/i, '').replace(/^@/, ''));
         setIsEditingSender(false);
         setSenderSaveSuccess(true);
@@ -339,6 +350,34 @@ export function CheckoutPayPage() {
       }
     } catch {
       setSenderSaveError(isRtl ? 'خطأ في الاتصال أثناء تحديث الحساب' : 'Connection error while updating username');
+    } finally {
+      setIsSavingSender(false);
+    }
+  };
+
+  const handleSaveWallet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!effectiveSessionId || isSavingSender) return;
+    setIsSavingSender(true);
+    setSenderSaveError(null);
+    try {
+      const response = await fetch(apiUrl(`/api/checkout/${effectiveSessionId}/vodafone-cash`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderPhone: walletInput }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        setSenderSaveError(isRtl ? 'تعذر حفظ المحفظة. تحقق من الرقم وحالة الجلسة.' : data.error || 'Could not save your wallet.');
+        return;
+      }
+      setCheckout(prev => prev && ({
+        ...prev, paymentMethod: 'VODAFONE_CASH', senderHandle: data.senderHandle,
+        recipientHandle: data.recipientHandle, deepLinkUrl: data.deepLinkUrl || '',
+        canChoosePaymentMethod: false, requiresPaymentSelection: false,
+      }));
+    } catch {
+      setSenderSaveError(isRtl ? 'تعذر الاتصال. حاول مرة أخرى.' : 'Connection error. Please try again.');
     } finally {
       setIsSavingSender(false);
     }
@@ -354,13 +393,11 @@ export function CheckoutPayPage() {
         .then((data) => {
           if (data.ok && data.checkout) {
             setCheckout((prev) => {
-              if (!prev || prev.status !== data.checkout.status) {
-                if (data.checkout.status === 'CONFIRMED') {
+              if (prev?.status !== 'CONFIRMED' && data.checkout.status === 'CONFIRMED') {
                   confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
-                }
-                return { ...prev, ...data.checkout };
               }
-              return prev;
+              if (prev?.status === 'CONFIRMED' || (prev && !prev.requiresPaymentSelection && data.checkout.requiresPaymentSelection)) return prev;
+              return { ...prev, ...data.checkout };
             });
           }
         })
@@ -417,7 +454,6 @@ export function CheckoutPayPage() {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          setCheckout((curr) => (curr ? { ...curr, status: 'EXPIRED' } : null));
           return 0;
         }
         return prev - 1;
@@ -446,8 +482,8 @@ export function CheckoutPayPage() {
     if (device.supportsWebShare && checkout) {
       try {
         await navigator.share({
-          title: `InstaPay Payment to ${checkout.businessName}`,
-          text: `Pay ${checkout.amountEgp.toFixed(2)} EGP to ${checkout.recipientHandle} via InstaPay`,
+          title: `NilePay checkout for ${checkout.businessName}`,
+          text: `Pay ${checkout.amountEgp.toFixed(2)} EGP to ${checkout.businessName}`,
           url: window.location.href,
         });
       } catch {}
@@ -524,7 +560,7 @@ export function CheckoutPayPage() {
         </div>
         <RefreshCw size={24} className="animate-spin" style={{ color: '#2563eb', marginBottom: '12px' }} />
         <p style={{ color: textSecondary, fontSize: '15px', fontWeight: 500 }}>
-          {isRtl ? 'جاري تجهيز وتأمين بوابة الدفع...' : 'Securing InstaPay checkout session...'}
+          {isRtl ? 'جاري تجهيز وتأمين بوابة الدفع...' : 'Preparing your checkout…'}
         </p>
       </div>
     );
@@ -872,7 +908,9 @@ export function CheckoutPayPage() {
               {isRtl ? 'تم تأكيد الدفع بنجاح!' : 'Payment Confirmed!'}
             </h2>
             <p style={{ fontSize: '14px', color: '#10b981', fontWeight: 600, margin: '0 0 24px 0' }}>
-              {isRtl ? 'تم التحقق من التحويل آلياً عبر إشعار إنستاباي الرسمي' : 'Receipt detected and verified automatically via official InstaPay notification'}
+              {checkout.paymentMethod === 'VODAFONE_CASH'
+                ? (isRtl ? 'تم التحقق من تحويل فودافون كاش' : 'Vodafone Cash transfer verified')
+                : (isRtl ? 'تم التحقق من تحويل إنستاباي' : 'InstaPay transfer verified')}
             </p>
 
             {/* Receipt Summary Card */}
@@ -1207,7 +1245,7 @@ export function CheckoutPayPage() {
                 : `Please transfer the remaining balance to ${checkout.recipientHandle} to complete your order.`}
             </p>
           </div>
-        ) : checkout.status === 'EXPIRED' ? (
+        ) : checkout.status === 'EXPIRED' || (checkout.status === 'PENDING' && timeLeft <= 0) ? (
           /* ─── Status 3: EXPIRED State ─── */
           <div
             style={{
@@ -1470,6 +1508,7 @@ export function CheckoutPayPage() {
                 </div>
 
                 {/* Countdown pill */}
+                {checkout.status === 'PENDING' && (
                 <div
                   style={{
                     display: 'inline-flex',
@@ -1510,6 +1549,7 @@ export function CheckoutPayPage() {
                     </span>
                   )}
                 </div>
+                )}
               </div>
             </div>
 
@@ -1534,6 +1574,64 @@ export function CheckoutPayPage() {
                   width: '100%',
                 }}
               >
+              {checkout.canChoosePaymentMethod && (
+                <div role="group" aria-label={isRtl ? 'طريقة الدفع' : 'Payment method'}
+                  style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                  {[false, true].map(vodafone => (
+                    <button key={String(vodafone)} type="button" disabled={isSavingSender}
+                      aria-pressed={chooseVodafone === vodafone}
+                      onClick={() => { setChooseVodafone(vodafone); setSenderSaveError(null); }}
+                      style={{ padding: '10px 16px', borderRadius: '12px', fontWeight: 700, cursor: 'pointer',
+                        border: `1px solid ${chooseVodafone === vodafone ? '#2563eb' : borderCard}`,
+                        background: bgCard, color: textPrimary }}>
+                      {vodafone ? (isRtl ? 'فودافون كاش' : 'Vodafone Cash') : (isRtl ? 'إنستاباي' : 'InstaPay')}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {checkout.paymentMethod === 'VODAFONE_CASH' || (checkout.canChoosePaymentMethod && chooseVodafone) ? (
+                <section style={{ gridColumn: '1 / -1', background: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', padding: '24px', display: 'grid', gap: '16px' }}>
+                  <h3 style={{ margin: 0, color: textPrimary }}>{isRtl ? 'الدفع عبر فودافون كاش' : 'Pay with Vodafone Cash'}</h3>
+                  {checkout.paymentMethod !== 'VODAFONE_CASH' ? (
+                    <form onSubmit={handleSaveWallet} style={{ display: 'grid', gap: '10px' }}>
+                      <label htmlFor="sending-wallet">{isRtl ? 'رقم المحفظة التي ستحوّل منها' : 'Wallet number you’ll send from'}</label>
+                      <input id="sending-wallet" autoComplete="tel" type="tel" dir="ltr" required maxLength={32} value={walletInput}
+                        onChange={e => setWalletInput(e.target.value)} placeholder="01XXXXXXXXX"
+                        style={{ color: textPrimary, background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '10px', padding: '12px' }} />
+                      {senderSaveError && <div role="alert" style={{ color: '#ef4444' }}>{senderSaveError}</div>}
+                      <button type="submit" disabled={isSavingSender || !walletInput.trim()}
+                        style={{ border: 0, borderRadius: '12px', padding: '12px', background: '#2563eb', color: '#fff', fontWeight: 700 }}>
+                        {isRtl ? 'تأكيد رقم المحفظة' : 'Confirm wallet number'}
+                      </button>
+                    </form>
+                  ) : checkout.status === 'REJECTED' ? (
+                    <p role="status" style={{ margin: 0 }}>{isRtl ? 'تم رفض الدفع. تواصل مع المتجر.' : 'Payment was rejected. Contact the merchant.'}</p>
+                  ) : checkout.status === 'PENDING_VERIFICATION' ? (
+                    <p role="status" style={{ margin: 0 }}>{isRtl ? 'تم رصد التحويل وهو بانتظار مراجعة المتجر.' : 'Transfer detected. Awaiting merchant verification.'}</p>
+                  ) : (
+                    <>
+                      <div style={{ background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '12px', padding: '14px', display: 'grid', gap: '8px' }}>
+                        <span>{isRtl ? 'حوّل المبلغ المحدد إلى محفظة المتجر' : 'Send the exact amount to the merchant wallet'}</span>
+                        <strong dir="ltr" style={{ width: 'fit-content' }}>{checkout.amountEgp.toFixed(2)} EGP · {checkout.recipientHandle}</strong>
+                        {/^https:\/\/vf\.eg\/vfcash\?id=mt&qrId=[A-Za-z0-9_-]{1,128}$/.test(checkout.deepLinkUrl) && (
+                          <a href={checkout.deepLinkUrl} target="_blank" rel="noopener noreferrer"
+                            style={{ width: 'fit-content', padding: '10px 14px', background: '#2563eb', color: '#fff',
+                              fontWeight: 700, borderRadius: '8px', textDecoration: 'none' }}>
+                            {isRtl ? 'فتح أنا فودافون' : 'Open Ana Vodafone'}
+                          </a>
+                        )}
+                        <button type="button" onClick={() => copyToClipboard(checkout.recipientHandle, 'vodafone-wallet')}
+                          style={{ width: 'fit-content', padding: '8px 12px', color: textPrimary, border: `1px solid ${borderCard}`, borderRadius: '8px', background: bgCard }}>
+                          {copied === 'vodafone-wallet' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ رقم المحفظة' : 'Copy wallet number')}
+                        </button>
+                      </div>
+                      <p role="status" style={{ margin: 0, color: textSecondary }}>
+                        {isRtl ? 'بانتظار التحويل من المحفظة' : 'Waiting for the transfer from wallet'} <bdi>{checkout.senderHandle}</bdi>
+                      </p>
+                    </>
+                  )}
+                </section>
+              ) : <>
               {/* ─── Column 1: Payment Steps & Account Input ─── */}
               <div
                 style={{
@@ -1605,7 +1703,7 @@ export function CheckoutPayPage() {
                     )}
                   </div>
 
-                  {!isEditingSender && checkout.senderHandle && checkout.senderHandle !== 'pending@instapay' ? (
+                  {!checkout.requiresPaymentSelection && !isEditingSender && checkout.senderHandle && checkout.senderHandle !== 'pending@instapay' ? (
                     <div
                       style={{
                         padding: '12px 14px',
@@ -1756,6 +1854,7 @@ export function CheckoutPayPage() {
                   )}
                 </div>
 
+                {!checkout.requiresPaymentSelection && <>
                 {/* Step 2: Transfer Details (Recipient IPA & Amount) */}
                 <div
                   style={{
@@ -1893,9 +1992,11 @@ export function CheckoutPayPage() {
                   <ExternalLink size={15} />
                 </a>
                 )}
+                </>}
               </div>
 
               {/* ─── Column 2: Instant QR Code Scanner Station ─── */}
+              {!checkout.requiresPaymentSelection && (
               <div
                 style={{
                   backgroundColor: bgCard,
@@ -2030,6 +2131,8 @@ export function CheckoutPayPage() {
                   </div>
                 </div>
               </div>
+              )}
+              </>}
             </div>
 
             {/* ─── Product Order Details Card (Placed Beside Image 3) ─── */}
@@ -2245,9 +2348,7 @@ export function CheckoutPayPage() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span>Powered by</span>
-          <strong style={{ color: textPrimary }}>InstaPay Gateway Engine v2.0</strong>
-          <span>•</span>
-          <span>{isRtl ? 'نظام التحقق الآلي المباشر' : 'Automated Verification'}</span>
+          <strong style={{ color: textPrimary }}>NilePay</strong>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' }}>

@@ -36,7 +36,13 @@ class PaymentUploadWorker(context: Context, params: WorkerParameters) : Coroutin
             dao.delete(eventId)
             return Result.success()
         }
-        val token = session.deviceToken ?: return Result.failure()
+        if (event.merchantKey == null) {
+            dao.delete(eventId)
+            return Result.success()
+        }
+        val identity = session.detectorIdentity() ?: return Result.failure()
+        if (event.merchantKey != identity.merchantKey) return Result.success()
+        val vodafone = event.paymentMethod == "VODAFONE_CASH"
         val json = JSONObject()
             .put("amountEgp", event.amountEgp)
             .put("senderHandle", event.senderHandle)
@@ -46,9 +52,19 @@ class PaymentUploadWorker(context: Context, params: WorkerParameters) : Coroutin
             .put("appVersion", event.appVersion)
             .put("androidVersion", event.androidVersion)
             .put("eventId", event.eventId)
+        if (vodafone) {
+            json.remove("senderHandle")
+            json.remove("amountEgp")
+            json.remove("notificationTimestamp")
+            json.put("senderPhone", event.senderHandle)
+                .put("recipientPhone", event.recipientPhone)
+                .put("amountCents", java.math.BigDecimal.valueOf(event.amountEgp).movePointRight(2).longValueExact())
+                .put("occurredAt", event.notificationTimestamp)
+        }
+        val endpoint = if (vodafone) "vodafone-cash" else "instapay"
         val request = Request.Builder()
-            .url("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/webhooks/instapay")
-            .header("Authorization", "Bearer $token")
+            .url("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/webhooks/$endpoint")
+            .header("Authorization", "Bearer ${identity.token}")
             .header("X-Instapay-Event-Id", event.eventId)
             .post(json.toString().toRequestBody("application/json".toMediaType()))
             .build()
@@ -128,8 +144,9 @@ object DetectorWork {
     }
 
     suspend fun retryQueued(context: Context) {
+        val merchantKey = MerchantSession(context).detectorIdentity()?.merchantKey ?: return
         val dao = DetectionDatabase.get(context).events()
-        dao.all().forEach { event ->
+        dao.forMerchant(merchantKey).forEach { event ->
             dao.clearAttention(event.eventId)
             val request = OneTimeWorkRequestBuilder<PaymentUploadWorker>()
                 .setInputData(workDataOf("eventId" to event.eventId))

@@ -20,6 +20,8 @@ export interface ProcessNotificationInput {
   eventId?: string | null
 }
 
+export class NotificationInputError extends Error {}
+
 export interface MatchResult {
   ok: boolean
   matched: boolean
@@ -102,6 +104,9 @@ export async function processInstaPayNotification(
   input: ProcessNotificationInput
 ): Promise<MatchResult> {
   const { client, deviceId, appVersion, androidVersion, requestIp } = input
+  for (const value of [deviceId, appVersion, androidVersion, input.senderHandle, input.reference, input.rawText, input.eventId]) {
+    if (value != null && typeof value !== 'string') throw new NotificationInputError('Invalid detector notification fields.')
+  }
 
   // 1. Record device heartbeat
   if (deviceId && deviceId.trim()) {
@@ -148,18 +153,21 @@ export async function processInstaPayNotification(
   const reference = (input.reference || '').trim() || null
 
   if (amountEgp == null || !Number.isFinite(amountEgp) || amountEgp <= 0) {
-    throw new Error('amountEgp is required and must be a positive number.')
+    throw new NotificationInputError('amountEgp is required and must be a positive number.')
   }
   const receivedAmountCents = toEgpCents(amountEgp)
+  if (receivedAmountCents == null || receivedAmountCents < 1 || receivedAmountCents > 2_147_483_647) {
+    throw new NotificationInputError('Payment amount is outside the supported range.')
+  }
   const receivedAmountRounded = fromEgpCents(receivedAmountCents) ?? 0
 
   if (!senderHandle) {
-    throw new Error('senderHandle is required (e.g. "customer@instapay").')
+    throw new NotificationInputError('senderHandle is required (e.g. "customer@instapay").')
   }
 
   const occurredAt = input.notificationTimestamp ? new Date(input.notificationTimestamp) : null
   if (occurredAt && !Number.isFinite(occurredAt.getTime())) {
-    throw new Error('notificationTimestamp must be a valid timestamp.')
+    throw new NotificationInputError('notificationTimestamp must be a valid timestamp.')
   }
 
   // ─── Enforce One Confirmed Checkout Per Bank Reference Per Client ───
@@ -168,6 +176,7 @@ export async function processInstaPayNotification(
       where: {
         clientId: client.id,
         detectedRef: reference,
+        paymentMethod: 'INSTAPAY',
         status: 'CONFIRMED',
       },
     })
@@ -186,7 +195,7 @@ export async function processInstaPayNotification(
 
   const sourceIdentity = (input.eventId || reference || '').trim()
   if (!sourceIdentity && !occurredAt) {
-    throw new Error('A payment reference, eventId, or notificationTimestamp is required for replay protection.')
+    throw new NotificationInputError('A payment reference, eventId, or notificationTimestamp is required for replay protection.')
   }
 
   // Deduplicate on eventId if provided, or bank reference, or identity tuple
@@ -241,10 +250,16 @@ export async function processInstaPayNotification(
 
     // A concurrent delivery of the same event is still being matched; letting it
     // through would let one payment confirm two same-amount checkouts.
-    if (
-      existingEvent?.result === 'PROCESSING' &&
-      Date.now() - new Date(existingEvent.createdAt).getTime() < IN_FLIGHT_EVENT_WINDOW_MS
-    ) {
+    if (!existingEvent) throw err
+    const cutoff = new Date(Date.now() - IN_FLIGHT_EVENT_WINDOW_MS)
+    const claimed = await db.incomingPaymentEvent.updateMany({
+      where: {
+        id: existingEvent.id, sessionId: null, result: existingEvent.result,
+        ...(existingEvent.result === 'PROCESSING' ? { updatedAt: { lte: cutoff } } : {}),
+      },
+      data: { result: 'PROCESSING' },
+    })
+    if (!claimed.count) {
       return {
         ok: true,
         matched: false,
@@ -256,7 +271,7 @@ export async function processInstaPayNotification(
 
     // If previous attempt was UNMATCHED (e.g. offline detector retry before checkout was created),
     // allow this retry to re-evaluate matching against currently pending checkouts
-    incomingEventId = existingEvent?.id || ''
+    incomingEventId = existingEvent.id
   }
 
   const finalizeIncomingEvent = (result: string, sessionId?: string) => {
@@ -276,6 +291,8 @@ export async function processInstaPayNotification(
     where: {
       clientId: client.id,
       purpose: 'CHECKOUT',
+      paymentMethod: 'INSTAPAY',
+      allowPaymentChoice: false,
       senderHandle,
       amountCents: receivedAmountCents,
       amountEgp: receivedAmountRounded,
@@ -291,6 +308,8 @@ export async function processInstaPayNotification(
       where: {
         clientId: client.id,
         purpose: 'CHECKOUT',
+        paymentMethod: 'INSTAPAY',
+        allowPaymentChoice: false,
         senderHandle,
         amountCents: receivedAmountCents,
         amountEgp: receivedAmountRounded,
@@ -312,6 +331,8 @@ export async function processInstaPayNotification(
       where: {
         clientId: client.id,
         purpose: 'CHECKOUT',
+        paymentMethod: 'INSTAPAY',
+        allowPaymentChoice: false,
         senderHandle,
         status: { in: ['PENDING', 'EXPIRED'] },
         expiresAt: { gte: graceCutoff },
@@ -334,6 +355,8 @@ export async function processInstaPayNotification(
       where: {
         clientId: client.id,
         purpose: 'CHECKOUT',
+        paymentMethod: 'INSTAPAY',
+        allowPaymentChoice: false,
         amountCents: receivedAmountCents,
         amountEgp: receivedAmountRounded,
         status: { in: ['PENDING', 'EXPIRED'] },
@@ -424,7 +447,7 @@ export async function processInstaPayNotification(
     const flagForReview = async (reviewStatus: 'UNDERPAID' | 'OVERPAID', webhookEvent: string): Promise<MatchResult> => {
       const updated = await db.$transaction(async (txDb) => {
         const changed = await txDb.transaction.updateMany({
-          where: { id: match.id, clientId: client.id, status: { in: MISMATCH_SOURCE_STATUSES } },
+          where: { id: match.id, clientId: client.id, paymentMethod: 'INSTAPAY', status: { in: MISMATCH_SOURCE_STATUSES } },
           data: {
             status: reviewStatus, detectedRef: reference, detectedAt: now,
             detectedAmountEgp: receivedAmountRounded, detectedAmountCents: receivedAmountCents,
@@ -432,6 +455,10 @@ export async function processInstaPayNotification(
         })
         if (changed.count !== 1) return null
         const row = await txDb.transaction.findUniqueOrThrow({ where: { id: match.id } })
+        await txDb.incomingPaymentEvent.update({
+          where: { id: incomingEventId, clientId: client.id, result: 'PROCESSING' },
+          data: { result: reviewStatus, sessionId: row.sessionId },
+        })
         await enqueueWebhookOutbox(txDb, row, client, webhookEvent)
         return row
       })
@@ -466,8 +493,6 @@ export async function processInstaPayNotification(
       })
 
       void kickWebhookWorker()
-
-      await finalizeIncomingEvent(reviewStatus, updated.sessionId)
 
       return {
         ok: true,
@@ -525,6 +550,8 @@ export async function processInstaPayNotification(
     transactionId: match.id,
     clientId: client.id,
     allowedStatuses: ['PENDING', 'EXPIRED', 'UNDERPAID', 'OVERPAID'],
+    paymentMethod: 'INSTAPAY',
+    incomingEventId,
     senderHandle,
     detectedRef: reference,
     detectedAt: now,
@@ -577,7 +604,6 @@ export async function processInstaPayNotification(
 
   const updatedTx = settlement.transaction
   void kickWebhookWorker()
-  await finalizeIncomingEvent('CONFIRMED', updatedTx.sessionId)
 
   // 10. Real-time broadcast to Customer Checkout waiting screen
   emitCheckoutUpdate({

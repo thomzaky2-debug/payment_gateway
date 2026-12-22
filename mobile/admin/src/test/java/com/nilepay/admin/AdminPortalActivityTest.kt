@@ -83,7 +83,7 @@ class AdminPortalActivityTest {
             return find(root)
         }
         val failure = WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", emptyMap(), null)
-        web.webViewClient.onReceivedHttpError(web, request("https://nilepay-api.runasp.net/api/admin/session", false), failure)
+        web.webViewClient.onReceivedHttpError(web, request("https://nilepay-api-v2.runasp.net/api/admin/session", false), failure)
         assertFalse(retryVisible())
         web.webViewClient.onReceivedHttpError(web, request(AdminPortalPolicy.PORTAL_URL), failure)
         assertTrue(retryVisible())

@@ -10,6 +10,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.ColumnInfo
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "pending_payment_events")
 data class PendingPaymentEvent(
@@ -23,7 +26,10 @@ data class PendingPaymentEvent(
     val androidVersion: String,
     val createdAt: Long = System.currentTimeMillis(),
     val needsAttention: Boolean = false,
-    val lastError: String? = null
+    val lastError: String? = null,
+    @ColumnInfo(defaultValue = "'INSTAPAY'") val paymentMethod: String = "INSTAPAY",
+    val recipientPhone: String? = null,
+    val merchantKey: String? = null
 )
 
 @Dao
@@ -49,28 +55,32 @@ interface DetectionDao {
     @Query("SELECT COUNT(*) FROM pending_payment_events")
     suspend fun count(): Int
 
-    @Query("SELECT COUNT(*) FROM pending_payment_events WHERE needsAttention = 1")
-    suspend fun attentionCount(): Int
-
-    @Query("SELECT * FROM pending_payment_events ORDER BY createdAt ASC")
-    suspend fun all(): List<PendingPaymentEvent>
+    @Query("SELECT * FROM pending_payment_events WHERE merchantKey = :merchantKey ORDER BY createdAt ASC")
+    suspend fun forMerchant(merchantKey: String): List<PendingPaymentEvent>
 
     @Query("UPDATE pending_payment_events SET needsAttention = 0, lastError = NULL WHERE eventId = :id")
     suspend fun clearAttention(id: String)
 }
 
-@Database(entities = [PendingPaymentEvent::class], version = 1, exportSchema = false)
+@Database(entities = [PendingPaymentEvent::class], version = 2, exportSchema = false)
 abstract class DetectionDatabase : RoomDatabase() {
     abstract fun events(): DetectionDao
 
     companion object {
+        private val migration1To2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pending_payment_events ADD COLUMN paymentMethod TEXT NOT NULL DEFAULT 'INSTAPAY'")
+                db.execSQL("ALTER TABLE pending_payment_events ADD COLUMN recipientPhone TEXT")
+                db.execSQL("ALTER TABLE pending_payment_events ADD COLUMN merchantKey TEXT")
+            }
+        }
         @Volatile private var instance: DetectionDatabase? = null
         fun get(context: Context): DetectionDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 DetectionDatabase::class.java,
                 "nilepay_detection.db"
-            ).build().also { instance = it }
+            ).addMigrations(migration1To2).build().also { instance = it }
         }
     }
 }

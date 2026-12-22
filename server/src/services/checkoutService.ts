@@ -5,6 +5,8 @@ import { parseInstaPayPaymentLink } from '../lib/instapayPaymentLink.js'
 import { normalizeHandle } from './matcherService.js'
 import { Prisma, type Client } from '@prisma/client'
 import { expirePendingTransactions } from './transactionExpiryService.js'
+import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
 
 export interface OrderItem {
   name: string
@@ -19,6 +21,8 @@ export interface CreateCheckoutInput {
   idempotencyKey?: string
   amountEgp?: number
   senderHandle?: string | null
+  senderPhone?: string
+  paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH' | 'CUSTOMER_CHOICE'
   note?: string | null
   productCategory?: string | null
   items?: OrderItem[] | null
@@ -39,6 +43,8 @@ export interface CheckoutResult {
   checkoutUrl: string
   recipientHandle: string
   senderHandle: string
+  paymentMethod: string
+  allowPaymentChoice: boolean
   expiresAt: string
   returnUrl?: string | null
 }
@@ -179,15 +185,30 @@ export async function createCheckoutSession(
     throw new CheckoutValidationError('amountEgp must be at least 0.01 EGP')
   }
 
-  const sender = input.senderHandle?.trim()
+  const method = input.paymentMethod
+  if (method !== undefined && !['INSTAPAY', 'VODAFONE_CASH', 'CUSTOMER_CHOICE'].includes(method)) {
+    throw new CheckoutValidationError('Invalid payment method.')
+  }
+  if ((method || input.senderPhone !== undefined) && purpose !== 'CHECKOUT') {
+    throw new CheckoutValidationError('Payment method selection is only available for ordinary checkouts.')
+  }
+  const wallet = method === 'VODAFONE_CASH' ? normalizeEgyptMobile(input.senderPhone) : null
+  if (method === 'VODAFONE_CASH' && (!wallet || input.senderHandle != null)) {
+    throw new CheckoutValidationError('Provide the Egyptian mobile wallet number you will send from as senderPhone.')
+  }
+  if (method !== 'VODAFONE_CASH' && input.senderPhone !== undefined) {
+    throw new CheckoutValidationError('senderPhone requires VODAFONE_CASH.')
+  }
+  const sender = wallet ?? (input.senderHandle?.trim()
     ? normalizeHandle(input.senderHandle)
-    : 'pending@instapay'
+    : 'pending@instapay')
   const amountCents = toEgpCents(cleanAmountEgp)
 
   const idempotencyKeyHash = key ? crypto.createHash('sha256').update(key).digest('hex') : null;
   const idempotencyRequestHash = key ? crypto.createHash('sha256').update(JSON.stringify({
     amountCents, sender, note, productCategory, items: sanitizedItems, purpose,
     subscriptionPlanName: subscriptionPlanName || null, returnUrl: validReturnUrl,
+    ...(method ? { paymentMethod: method } : {}),
   })).digest('hex') : null;
 
   const createTransaction = (
@@ -195,6 +216,12 @@ export async function createCheckoutSession(
     effectiveClient: Client,
     now: Date
   ) => {
+    const vodafone = method === 'VODAFONE_CASH'
+    if ((vodafone || method === 'CUSTOMER_CHOICE') && !effectiveClient.vodafoneCashNumber) {
+      throw new CheckoutValidationError('Vodafone Cash is unavailable for this merchant.')
+    }
+    const allowPaymentChoice = purpose === 'CHECKOUT' && Boolean(effectiveClient.vodafoneCashNumber)
+      && (method === 'CUSTOMER_CHOICE' || (method === undefined && sender === 'pending@instapay'))
     const ttlMin = effectiveClient.checkoutTtlMin || 10
     const expiresAt = new Date(now.getTime() + ttlMin * 60 * 1000)
     const sessionId = `cmt_${crypto.randomBytes(12).toString('hex')}`
@@ -213,7 +240,10 @@ export async function createCheckoutSession(
         ...(key ? { idempotencyKeyHash, idempotencyRequestHash } : {}),
         clientId: effectiveClient.id,
         senderHandle: sender,
-        recipientHandle: effectiveClient.instapayHandle,
+        recipientHandle: vodafone ? effectiveClient.vodafoneCashNumber! : effectiveClient.instapayHandle,
+        paymentMethod: vodafone ? 'VODAFONE_CASH' : 'INSTAPAY',
+        allowPaymentChoice,
+        paymentMethodSelectedAt: vodafone ? now : null,
         amountEgp: cleanAmountEgp,
         amountCents,
         currency: 'EGP',
@@ -223,7 +253,7 @@ export async function createCheckoutSession(
         purpose,
         subscriptionPlanName,
         note,
-        deepLinkUrl,
+        deepLinkUrl: vodafone ? parseVodafoneCashPaymentLink(effectiveClient.vodafoneCashPaymentUrl) ?? '' : deepLinkUrl,
         deepLinkToken,
         returnUrl: validReturnUrl,
         expiresAt,
@@ -262,8 +292,7 @@ export async function createCheckoutSession(
           where: {
             clientId: freshClient.id,
             purpose: 'CHECKOUT',
-            status: 'PENDING',
-            expiresAt: { gt: now },
+            OR: [{ status: 'PENDING', expiresAt: { gt: now } }, { status: 'PENDING_VERIFICATION' }],
           },
         })
         const usedAndReserved = freshClient.txCount + activeReservations
@@ -289,10 +318,12 @@ export async function createCheckoutSession(
     items: (transaction.items as unknown as OrderItem[]) ?? null,
     amountEgp: transaction.amountEgp,
     currency: transaction.currency,
-    deepLinkUrl: transaction.deepLinkUrl,
+    deepLinkUrl: transaction.allowPaymentChoice ? '' : transaction.deepLinkUrl,
     checkoutUrl,
     recipientHandle: transaction.recipientHandle,
     senderHandle: transaction.senderHandle,
+    paymentMethod: transaction.paymentMethod,
+    allowPaymentChoice: transaction.allowPaymentChoice,
     expiresAt: transaction.expiresAt.toISOString(),
     returnUrl: validReturnUrl,
   }
@@ -307,6 +338,8 @@ export async function getCheckoutSession(sessionId: string) {
           businessName: true,
           instapayHandle: true,
           instapayPaymentUrl: true,
+          vodafoneCashNumber: true,
+          vodafoneCashPaymentUrl: true,
           checkoutTtlMin: true,
           isFreeTrial: true,
           subscriptionPlan: true,

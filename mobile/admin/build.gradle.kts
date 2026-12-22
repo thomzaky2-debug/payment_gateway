@@ -16,8 +16,8 @@ android {
         applicationId = "com.nilepay.admin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,12 +38,6 @@ android {
                 storePassword = keystorePassword
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
-            } else {
-                val debugKeystore = signingConfigs.getByName("debug")
-                storeFile = debugKeystore.storeFile
-                storePassword = debugKeystore.storePassword
-                this.keyAlias = debugKeystore.keyAlias
-                this.keyPassword = debugKeystore.keyPassword
             }
         }
     }
@@ -78,6 +72,22 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+val verifyReleaseSigning by tasks.registering {
+    doLast {
+        val signing = android.signingConfigs.getByName("release")
+        check(signing.storeFile?.isFile == true && !signing.storePassword.isNullOrBlank() &&
+            !signing.keyAlias.isNullOrBlank() && !signing.keyAlias.equals("androiddebugkey", ignoreCase = true) &&
+            !signing.keyPassword.isNullOrBlank()) {
+            "A production release keystore is required. Set NILEPAY_RELEASE_KEYSTORE_FILE, NILEPAY_RELEASE_KEYSTORE_PASSWORD, NILEPAY_RELEASE_KEY_ALIAS and NILEPAY_RELEASE_KEY_PASSWORD."
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "validateSigningRelease" || name == "packageRelease" || name == "packageReleaseBundle") {
+        dependsOn(verifyReleaseSigning)
     }
 }
 

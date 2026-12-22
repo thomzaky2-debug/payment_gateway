@@ -12,6 +12,9 @@ function makeMockClient(overrides: Partial<Client> = {}): Client {
     businessType: 'Retail',
     instapayHandle: 'merchant@instapay',
     instapayPaymentUrl: null,
+    vodafoneCashNumber: null,
+    vodafoneCashPaymentUrl: null,
+    vodafoneCashDeviceId: null,
     firstName: null,
     lastName: null,
     whatsappNumber: null,
@@ -69,7 +72,11 @@ test('matcherService queues a durable webhook outbox row on exact confirmation',
   const now = new Date()
   ;(db as any).$transaction = async (cb: any) => {
     if (typeof cb === 'function') {
-      return cb(db as any)
+      return cb({
+        transaction: db.transaction, client: db.client, webhookLog: db.webhookLog,
+        incomingPaymentEvent: db.incomingPaymentEvent,
+        customerInvoice: { findFirst: async () => null },
+      })
     }
     return cb
   }

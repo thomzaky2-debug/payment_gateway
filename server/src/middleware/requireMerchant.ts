@@ -42,16 +42,16 @@ export async function requireMerchant(req: Request, res: Response, next: NextFun
       const trialPlan = await (db.plan as any).findUnique({ where: { name: 'FREE_TRIAL' } })
       if (trialPlan && trialPlan.maxTransactions && client.txLimit < trialPlan.maxTransactions) {
         client.txLimit = trialPlan.maxTransactions
-        db.client.update({ where: { id: client.id }, data: { txLimit: trialPlan.maxTransactions } }).catch(() => {})
+        db.client.update({ where: { id: client.id }, data: { txLimit: trialPlan.maxTransactions } }).catch(() => { })
       }
     }
 
-    ;(req as any).auth = {
+    ; (req as any).auth = {
       role: 'merchant',
       subjectId: client.id,
       transport: credential?.transport,
     }
-    ;(req as any).client = client
+      ; (req as any).client = client
     next()
   } catch (err) {
     next(err)

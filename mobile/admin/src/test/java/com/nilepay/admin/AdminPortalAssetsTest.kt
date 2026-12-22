@@ -14,7 +14,7 @@ class AdminPortalAssetsTest {
     @Test fun servesBundledAdminUiButLeavesLiveApiAndOtherOriginsUntouched() {
         assertEquals("portal/index.html", AdminPortalAssets.assetPath(AdminPortalPolicy.PORTAL_URL))
         assertEquals("portal/assets/admin-test.js", AdminPortalAssets.assetPath("https://nilepay-admin.runasp.net/assets/admin-test.js"))
-        assertNull(AdminPortalAssets.assetPath("https://nilepay-api.runasp.net/api/admin/session"))
+        assertNull(AdminPortalAssets.assetPath("https://nilepay-api-v2.runasp.net/api/admin/session"))
         assertNull(AdminPortalAssets.assetPath("https://nilepay-admin.runasp.net/api/admin/session"))
         assertNull(AdminPortalAssets.assetPath("https://evil.example/assets/admin-test.js"))
         assertNull(AdminPortalAssets.assetPath("https://nilepay-admin.runasp.net/assets/../private"))

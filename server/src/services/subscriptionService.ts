@@ -409,14 +409,15 @@ export async function processOverdueInvoices(now = new Date(), clientId?: string
   let count = 0
   for (const inv of overdueInvoices) {
     try {
-      await db.$transaction(async (tx) => {
-        await tx.customerInvoice.update({
-          where: { id: inv.id },
+      const markedOverdue = await db.$transaction(async (tx) => {
+        const changed = await tx.customerInvoice.updateMany({
+          where: { id: inv.id, clientId: inv.clientId, status: 'PENDING', dueDate: { lt: now } },
           data: { status: 'OVERDUE', overdueNotifiedAt: now },
         })
+        if (!changed.count) return false
         if (inv.subscriptionId) {
-          await tx.customerSubscription.update({
-            where: { id: inv.subscriptionId },
+          await tx.customerSubscription.updateMany({
+            where: { id: inv.subscriptionId, clientId: inv.clientId, status: 'ACTIVE' },
             data: { status: 'PAST_DUE' },
           })
         }
@@ -429,8 +430,9 @@ export async function processOverdueInvoices(now = new Date(), clientId?: string
           dueDate: inv.dueDate.toISOString(),
           overdueAt: now.toISOString(),
         })
+        return true
       })
-      count++
+      if (markedOverdue) count++
     } catch (err) {
       console.warn(`[subscription-scheduler] Failed marking invoice overdue ${inv.id}:`, err)
     }

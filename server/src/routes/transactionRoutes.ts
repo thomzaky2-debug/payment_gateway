@@ -110,6 +110,7 @@ transactionRouter.get('/stats', requireMerchant, async (req: Request, res: Respo
               'HANDLE_MISMATCH',
               'DUPLICATE_SUSPECT',
               'HIGH_VALUE_REVIEW',
+              'PENDING_VERIFICATION',
               'REVIEW',
             ],
           },
@@ -162,6 +163,7 @@ transactionRouter.get('/review-queue', requireMerchant, async (req: Request, res
       'DUPLICATE_SUSPECT',
       'HIGH_VALUE_REVIEW',
       'REVIEW',
+      'PENDING_VERIFICATION',
     ]
 
     const reviewTransactions = await db.transaction.findMany({
@@ -206,6 +208,7 @@ transactionRouter.get('/review-queue', requireMerchant, async (req: Request, res
         handleMismatch,
         duplicateSuspect,
         highValueRisk,
+        pendingVerification: reviewTransactions.filter(t => t.status === 'PENDING_VERIFICATION'),
         allTransactions: reviewTransactions,
       },
     })
@@ -237,7 +240,7 @@ transactionRouter.get('/export', requireMerchant, async (req: Request, res: Resp
       take: 1000,
     })
 
-    const headers = 'Session ID,Status,Amount EGP,Sender Handle,Recipient Handle,Reference,Created At\n'
+    const headers = 'Session ID,Status,Amount EGP,Sender Handle,Recipient Handle,Reference,Created At,Payment Method\n'
     const rows = transactions
       .map(
         (t) =>
@@ -245,7 +248,7 @@ transactionRouter.get('/export', requireMerchant, async (req: Request, res: Resp
             t.senderHandle
           )},${sanitizeCsvCell(t.recipientHandle)},${sanitizeCsvCell(t.detectedRef || '')},${sanitizeCsvCell(
             t.createdAt.toISOString()
-          )}`
+          )},${sanitizeCsvCell(t.paymentMethod || 'INSTAPAY')}`
       )
       .join('\n')
 
@@ -285,6 +288,7 @@ transactionRouter.post('/:sessionId/confirm', requireMerchant, async (req: Reque
       transactionId: tx.id,
       clientId: client.id,
       allowedStatuses: [tx.status],
+      ...(tx.paymentMethod === 'VODAFONE_CASH' ? { paymentMethod: 'VODAFONE_CASH' as const } : {}),
       detectedAt: new Date(),
       detectedRef: tx.detectedRef || 'MERCHANT_MANUAL_CONFIRM',
       detectedAmountEgp: tx.detectedAmountEgp ?? tx.amountEgp,
@@ -303,6 +307,7 @@ transactionRouter.post('/:sessionId/confirm', requireMerchant, async (req: Reque
           where: {
             clientId: client.id,
             status: 'UNMATCHED',
+            paymentMethod: tx.paymentMethod,
             OR: [
               ...(tx.detectedRef ? [{ reference: tx.detectedRef }] : []),
               ...(tx.senderHandle ? [{ senderHandle: tx.senderHandle }] : []),

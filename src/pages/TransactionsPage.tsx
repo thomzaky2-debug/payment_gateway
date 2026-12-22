@@ -38,6 +38,7 @@ interface TransactionItem {
   currency: string;
   senderHandle: string;
   recipientHandle?: string;
+  paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH';
   status: string;
   detectedRef?: string | null;
   detectedAt?: string | null;
@@ -929,6 +930,9 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                           title={tx.senderHandle || ''}
                         >
                           {tx.senderHandle || '—'}
+                          {tx.paymentMethod === 'VODAFONE_CASH' && (
+                            <div style={{ fontSize: '10px', fontWeight: 600 }}>{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</div>
+                          )}
                         </td>
 
                         {/* Status */}
@@ -1177,7 +1181,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
               {selectedTx.detectedRef && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0' }}>
-                  <span style={{ color: textSecondary }}>{isRtl ? 'رقم الإشعار المرجعي:' : 'InstaPay Ref ID:'}</span>
+                  <span style={{ color: textSecondary }}>{isRtl ? 'رقم العملية' : 'Transaction reference'}</span>
                   <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#10b981' }}>
                     {selectedTx.detectedRef}
                   </span>
@@ -1185,14 +1189,18 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0' }}>
-                <span style={{ color: textSecondary }}>{isRtl ? 'حساب العميل الراسل:' : 'Sender InstaPay Handle:'}</span>
+                <span style={{ color: textSecondary }}>{selectedTx.paymentMethod === 'VODAFONE_CASH'
+                  ? (isRtl ? 'محفظة فودافون كاش للعميل' : 'Sender Vodafone Cash wallet')
+                  : (isRtl ? 'حساب العميل الراسل' : 'Sender InstaPay handle')}</span>
                 <span style={{ fontFamily: 'monospace', fontWeight: 700, color: textPrimary }}>
                   {selectedTx.senderHandle || '—'}
                 </span>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0' }}>
-                <span style={{ color: textSecondary }}>{isRtl ? 'حساب المتجر المستلم:' : 'Merchant Recipient IPA:'}</span>
+                <span style={{ color: textSecondary }}>{selectedTx.paymentMethod === 'VODAFONE_CASH'
+                  ? (isRtl ? 'محفظة المتجر المستلمة' : 'Merchant receiving wallet')
+                  : (isRtl ? 'حساب المتجر المستلم' : 'Merchant recipient IPA')}</span>
                 <span style={{ fontFamily: 'monospace', fontWeight: 700, color: textPrimary }}>
                   {selectedTx.recipientHandle || 'platform@instapay'}
                 </span>

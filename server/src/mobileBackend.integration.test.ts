@@ -117,6 +117,148 @@ if (isDbOnline) {
     })
   }
 
+  test('real-db: customer wallet selection, receipt isolation and manual settlement', async () => {
+    const { default: express } = await import('express')
+    const { checkoutRouter } = await import('./routes/checkoutRoutes.js')
+    const { createCheckoutSession } = await import('./services/checkoutService.js')
+    const { recordVodafoneCashReceipt } = await import('./services/vodafoneCashService.js')
+    const { confirmOrdinaryCheckout } = await import('./services/settlementService.js')
+    const created = await createTestMerchant('vodafone')
+    const wallet = '01000008001'
+    const payer = '01000008002'
+    const walletLink = 'https://vf.eg/vfcash?id=mt&qrId=TestQr01'
+    const device = await db.detectorDevice.create({
+      data: { clientId: created.id, deviceId: 'test-wallet-detector' },
+    })
+    const merchant = await db.client.update({ where: { id: created.id }, data: {
+      subscriptionPlan: 'BASIC', isFreeTrial: false, txLimit: 100,
+      subscriptionEndsAt: new Date(Date.now() + 86_400_000),
+      vodafoneCashNumber: wallet, vodafoneCashDeviceId: device.deviceId,
+      vodafoneCashPaymentUrl: walletLink,
+    } })
+    const sameAmount = await createCheckoutSession({ client: merchant, amountEgp: 150, senderHandle: payer })
+    const hosted = await createCheckoutSession({ client: merchant, amountEgp: 150, paymentMethod: 'CUSTOMER_CHOICE' })
+    assert.equal(hosted.allowPaymentChoice, true)
+    assert.equal(hosted.deepLinkUrl, '')
+    const app = express()
+    app.use(express.json())
+    app.use('/checkout', checkoutRouter)
+    const server = await new Promise<ReturnType<typeof app.listen>>(resolve => {
+      const listener = app.listen(0, '127.0.0.1', () => resolve(listener))
+    })
+    try {
+      const address = server.address() as net.AddressInfo
+      const url = `http://127.0.0.1:${address.port}/checkout/${hosted.sessionId}`
+      const selectWallet = (senderPhone: string) => fetch(`${url}/vodafone-cash`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ senderPhone }),
+      })
+      assert.equal((await selectWallet('1234')).status, 400)
+      const response = await selectWallet('+20 100 000 8002')
+      assert.equal(response.status, 200)
+      const selection = await response.json() as { senderHandle: string; deepLinkUrl: string }
+      assert.equal(selection.senderHandle, payer)
+      assert.equal(selection.deepLinkUrl, walletLink)
+      assert.equal((await selectWallet(payer)).status, 409)
+      await db.client.update({ where: { id: merchant.id }, data: { vodafoneCashPaymentUrl: null } })
+      const { checkout } = await (await fetch(url)).json() as {
+        checkout: { recipientHandle: string; paymentMethod: string; deepLinkUrl: string }
+      }
+      assert.equal(checkout.recipientHandle, wallet)
+      assert.equal(checkout.paymentMethod, 'VODAFONE_CASH')
+      assert.equal(checkout.deepLinkUrl, walletLink, 'a selected checkout keeps its original destination')
+    } finally {
+      server.close()
+    }
+    const occurredAt = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString()
+    const receipt = { senderPhone: payer, reference: '015876500081', amountCents: 15_000, occurredAt }
+    const otherDetector = await db.detectorDevice.create({
+      data: { clientId: merchant.id, deviceId: 'different-detector' },
+    })
+    assert.equal(await recordVodafoneCashReceipt(merchant, otherDetector, receipt), 'IGNORED')
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, { ...receipt, recipientPhone: payer }), 'IGNORED')
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, receipt), 'PENDING_VERIFICATION')
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, { ...receipt, recipientPhone: wallet }), 'DUPLICATE')
+    const tx = await db.transaction.findUniqueOrThrow({ where: { sessionId: hosted.sessionId } })
+    assert.equal(tx.status, 'PENDING_VERIFICATION')
+    assert.equal((await db.transaction.findUniqueOrThrow({ where: { sessionId: sameAmount.sessionId } })).status, 'PENDING')
+    assert.equal(await db.webhookLog.count({ where: { clientId: merchant.id } }), 0)
+    const settled = await confirmOrdinaryCheckout({
+      transactionId: tx.id, clientId: merchant.id, paymentMethod: 'VODAFONE_CASH',
+      allowedStatuses: ['PENDING_VERIFICATION'], detectedRef: tx.detectedRef, detectedAmountCents: tx.detectedAmountCents,
+    })
+    assert.equal(settled?.newlyConfirmed, true)
+    const webhook = await db.webhookLog.findFirstOrThrow({ where: { clientId: merchant.id } })
+    assert.equal(JSON.parse(webhook.payload).transaction.paymentMethod, 'VODAFONE_CASH')
+
+    const ambiguous = await Promise.all([1, 2].map(() => createCheckoutSession({
+      client: merchant, amountEgp: 150, paymentMethod: 'VODAFONE_CASH', senderPhone: payer,
+    })))
+    assert.ok(ambiguous.every(row => row.deepLinkUrl === ''), 'a wallet number alone is enough to create a checkout')
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, {
+      ...receipt, occurredAt: new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString(),
+      reference: '015876500082',
+    }), 'UNMATCHED')
+    assert.equal(await db.transaction.count({
+      where: { sessionId: { in: ambiguous.map(row => row.sessionId) }, status: 'PENDING' },
+    }), 2)
+
+    // An expired attempt can still overlap the minute printed on the receipt.
+    const replacementPayer = '01000008003'
+    const expiredAttempt = await createCheckoutSession({
+      client: merchant, amountEgp: 75, paymentMethod: 'VODAFONE_CASH', senderPhone: replacementPayer,
+    })
+    const replacement = await createCheckoutSession({
+      client: merchant, amountEgp: 75, paymentMethod: 'VODAFONE_CASH', senderPhone: replacementPayer,
+    })
+    const minute = new Date(Math.floor(Date.now() / 60_000) * 60_000)
+    await db.transaction.update({
+      where: { sessionId: expiredAttempt.sessionId },
+      data: { status: 'EXPIRED', paymentMethodSelectedAt: minute, expiresAt: new Date(minute.getTime() + 1) },
+    })
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, {
+      senderPhone: replacementPayer, amountCents: 7500, reference: '015876500083', occurredAt: minute.toISOString(),
+    }), 'UNMATCHED')
+    assert.equal((await db.transaction.findUniqueOrThrow({ where: { sessionId: replacement.sessionId } })).status, 'PENDING')
+  })
+
+  test('real-db: settling an overdue invoice preserves a paused subscription', async () => {
+    const { confirmOrdinaryCheckout } = await import('./services/settlementService.js')
+    const merchant = await createTestMerchant('paused_invoice')
+    const now = new Date()
+    const subscription = await db.customerSubscription.create({ data: {
+      clientId: merchant.id, customerName: 'Customer', customerEmail: 'customer@example.test',
+      amountEgp: 50, amountCents: 5000, status: 'PAUSED', currentPeriodEnd: now, nextBillingAt: now,
+    } })
+    const checkout = await db.transaction.create({ data: {
+      clientId: merchant.id, senderHandle: 'payer@instapay', recipientHandle: merchant.instapayHandle,
+      amountEgp: 50, amountCents: 5000, deepLinkUrl: '', deepLinkToken: 'invoice-token', expiresAt: now,
+    } })
+    const invoice = await db.customerInvoice.create({ data: {
+      clientId: merchant.id, subscriptionId: subscription.id, transactionId: checkout.id,
+      invoiceNumber: `invoice_${checkout.id}`, customerName: 'Customer', customerEmail: 'customer@example.test',
+      amountEgp: 50, amountCents: 5000, status: 'OVERDUE',
+      billingPeriodStart: now, billingPeriodEnd: now, dueDate: now,
+    } })
+    const settlementInput = {
+      transactionId: checkout.id, clientId: merchant.id, allowedStatuses: ['PENDING'], detectedAt: now,
+    }
+    await assert.rejects(confirmOrdinaryCheckout({ ...settlementInput, incomingEventId: 'missing_event' }))
+    assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: checkout.id } })).status, 'PENDING')
+    assert.equal(await db.webhookLog.count({ where: { clientId: merchant.id } }), 0)
+
+    const receipt = await db.incomingPaymentEvent.create({ data: {
+      clientId: merchant.id, eventKey: `receipt_${checkout.id}`, senderHandle: checkout.senderHandle, amountCents: 5000,
+    } })
+    const settled = await confirmOrdinaryCheckout({ ...settlementInput, incomingEventId: receipt.id })
+    assert.equal(settled?.newlyConfirmed, true)
+    assert.equal((await db.customerInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).status, 'PAID')
+    assert.equal((await db.customerSubscription.findUniqueOrThrow({ where: { id: subscription.id } })).status, 'PAUSED')
+    assert.equal(await db.webhookLog.count({ where: { clientId: merchant.id, event: 'subscription.invoice_paid' } }), 1)
+    const recorded = await db.incomingPaymentEvent.findUniqueOrThrow({ where: { id: receipt.id } })
+    assert.equal(recorded.result, 'CONFIRMED')
+    assert.equal(recorded.sessionId, checkout.sessionId)
+  })
+
   test('real-db: overdue checkout expiry clears stale pending counts without changing reviewed or other-merchant payments', async () => {
     const { expirePendingTransactions } = await import('./services/transactionExpiryService.js')
     const { confirmOrdinaryCheckout } = await import('./services/settlementService.js')

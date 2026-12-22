@@ -95,7 +95,7 @@ NILEPAY_RELEASE_KEY_ALIAS=release_key_alias
 NILEPAY_RELEASE_KEY_PASSWORD=key_password
 ```
 
-If these properties are omitted, local release builds fall back to the local debug keystore for verification purposes.
+Both release builds require an explicit production keystore. Use the signing key already associated with the app's distribution channel to produce installable updates. For local development without a release key, use the debug build tasks.
 
 ## NilePay Admin release
 

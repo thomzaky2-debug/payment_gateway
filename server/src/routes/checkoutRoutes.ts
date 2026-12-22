@@ -3,6 +3,8 @@ import { db } from '../db.js'
 import { getCheckoutSession } from '../services/checkoutService.js'
 import { normalizeHandle } from '../services/matcherService.js'
 import { sendInternalError } from '../lib/safeError.js'
+import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
 
 export const checkoutRouter = Router()
 
@@ -11,6 +13,7 @@ export const checkoutRouter = Router()
  */
 checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store')
     const sessionId = String(req.params.sessionId)
     const tx = await getCheckoutSession(sessionId)
 
@@ -21,23 +24,12 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
     const merchantTtlMin = (tx.client as any)?.checkoutTtlMin || 10
     const merchantTtlSec = merchantTtlMin * 60
     const now = Date.now()
-    let expiresAtMs = new Date(tx.expiresAt).getTime()
-    let secondsRemaining = Math.max(0, Math.floor((expiresAtMs - now) / 1000))
-    let currentStatus = tx.status
+    const expiresAtMs = new Date(tx.expiresAt).getTime()
+    let secondsRemaining = Math.max(0, Math.ceil((expiresAtMs - now) / 1000))
+    const currentStatus = tx.status
 
     if (secondsRemaining > merchantTtlSec) {
       secondsRemaining = merchantTtlSec
-    }
-
-    if (secondsRemaining === 0 && currentStatus === 'PENDING') {
-      currentStatus = 'EXPIRED'
-      // Status-conditional so a confirmation landing in the same second is never overwritten.
-      void db.transaction
-        .updateMany({
-          where: { id: tx.id, status: 'PENDING' },
-          data: { status: 'EXPIRED' },
-        })
-        .catch(() => {})
     }
 
     let basePeriodDays = 30
@@ -105,10 +97,13 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
         returnUrl: tx.returnUrl ?? null,
         recipientHandle: tx.recipientHandle,
         senderHandle: tx.senderHandle,
+        paymentMethod: tx.paymentMethod,
+        requiresPaymentSelection: tx.allowPaymentChoice,
+        canChoosePaymentMethod: currentStatus === 'PENDING' && tx.allowPaymentChoice && !tx.paymentMethodSelectedAt && Boolean(tx.client.vodafoneCashNumber),
         amountEgp: tx.amountEgp,
         currency: tx.currency,
         status: currentStatus,
-        deepLinkUrl: tx.deepLinkUrl,
+        deepLinkUrl: tx.allowPaymentChoice ? '' : tx.deepLinkUrl,
         expiresAt: new Date(expiresAtMs).toISOString(),
         secondsRemaining,
         checkoutTtlMin: merchantTtlMin,
@@ -164,7 +159,7 @@ checkoutRouter.patch('/:sessionId/sender', async (req: Request, res: Response) =
       return res.status(404).json({ ok: false, error: 'Checkout session not found' })
     }
 
-    if (tx.status !== 'PENDING') {
+    if (tx.status !== 'PENDING' || tx.paymentMethod === 'VODAFONE_CASH') {
       return res.status(400).json({ ok: false, error: `Cannot update handle for session in ${tx.status} status` })
     }
     if (new Date(tx.expiresAt).getTime() <= Date.now()) {
@@ -204,8 +199,8 @@ checkoutRouter.patch('/:sessionId/sender', async (req: Request, res: Response) =
 
     if (typeof (db.transaction as any).updateMany === 'function') {
       const result = await db.transaction.updateMany({
-        where: { id: tx.id, status: 'PENDING' },
-        data: { senderHandle: normalized },
+        where: { id: tx.id, status: 'PENDING', paymentMethod: 'INSTAPAY', expiresAt: { gt: new Date() } },
+        data: { senderHandle: normalized, allowPaymentChoice: false },
       })
       if (result.count === 0) {
         return res.status(409).json({ ok: false, error: 'Cannot update handle for a session that is no longer pending' })
@@ -213,6 +208,7 @@ checkoutRouter.patch('/:sessionId/sender', async (req: Request, res: Response) =
       return res.json({
         ok: true,
         senderHandle: normalized,
+        deepLinkUrl: tx.deepLinkUrl,
         message: 'InstaPay account username updated successfully',
       })
     }
@@ -225,9 +221,42 @@ checkoutRouter.patch('/:sessionId/sender', async (req: Request, res: Response) =
     return res.json({
       ok: true,
       senderHandle: updated.senderHandle,
+      deepLinkUrl: updated.deepLinkUrl,
       message: 'InstaPay account username updated successfully',
     })
   } catch (err: unknown) {
     return sendInternalError(res, err, 'Failed to update sender account username')
+  }
+})
+
+checkoutRouter.patch('/:sessionId/vodafone-cash', async (req: Request, res: Response) => {
+  const phone = normalizeEgyptMobile(req.body?.senderPhone)
+  if (!phone) return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile wallet number.' })
+  try {
+    const now = new Date()
+    const tx = await getCheckoutSession(String(req.params.sessionId))
+    if (!tx) return res.status(404).json({ ok: false, error: 'Checkout session not found' })
+    const number = tx.client.vodafoneCashNumber
+    const configuredLink = tx.client.vodafoneCashPaymentUrl
+    const deepLinkUrl = parseVodafoneCashPaymentLink(configuredLink) ?? ''
+    if (!number) {
+      return res.status(400).json({ ok: false, error: 'Vodafone Cash is unavailable for this merchant.' })
+    }
+    const changed = await db.transaction.updateMany({
+      where: {
+        id: tx.id, purpose: 'CHECKOUT', subscriptionPlanName: null,
+        paymentMethod: 'INSTAPAY', allowPaymentChoice: true, paymentMethodSelectedAt: null,
+        status: 'PENDING', expiresAt: { gt: now },
+        client: { vodafoneCashNumber: number, vodafoneCashPaymentUrl: configuredLink },
+      },
+      data: {
+        paymentMethod: 'VODAFONE_CASH', paymentMethodSelectedAt: now, allowPaymentChoice: false,
+        senderHandle: phone, recipientHandle: number, deepLinkUrl,
+      },
+    })
+    if (!changed.count) return res.status(409).json({ ok: false, error: 'Payment selection is no longer available. Reload checkout.' })
+    return res.json({ ok: true, senderHandle: phone, recipientHandle: number, paymentMethod: 'VODAFONE_CASH', deepLinkUrl })
+  } catch (err) {
+    return sendInternalError(res, err, 'Could not select Vodafone Cash')
   }
 })

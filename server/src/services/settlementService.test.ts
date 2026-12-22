@@ -44,6 +44,7 @@ test('ordinary checkout settlement transitions status and consumes quota in one 
   const merchant = { id: confirmed.clientId, businessName: 'Test Merchant', webhookUrl: 'https://merchant.example.test/webhook' }
   let queuedWebhook: any = null
   const transactionDb = {
+    customerInvoice: { findFirst: async () => null },
     transaction: {
       updateMany: async (args: any) => {
         calls.push('transition')

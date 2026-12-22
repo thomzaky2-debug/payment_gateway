@@ -15,6 +15,7 @@ export const MERCHANT_REVIEW_STATES = new Set([
   'DUPLICATE_SUSPECT',
   'HIGH_VALUE_REVIEW',
   'REVIEW',
+  'PENDING_VERIFICATION',
 ])
 
 export function canMerchantResolveTransaction(transaction: ReviewableTransaction): boolean {

@@ -24,7 +24,8 @@ class DisclosureConsentTest {
         val session = MerchantSession(context)
         assertFalse(session.hasDisclosureConsent)
         context.getSharedPreferences("nilepay_merchant_state", Context.MODE_PRIVATE)
-            .edit().putLong("disclosure_consent_at", System.currentTimeMillis()).commit()
+            .edit().putInt("disclosure_version", 2)
+            .putLong("disclosure_consent_at", System.currentTimeMillis()).commit()
         assertFalse(session.hasDisclosureConsent)
     }
 

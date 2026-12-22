@@ -3,6 +3,8 @@ import { db } from '../db.js'
 import { generateMerchantKeys, hashToken, MERCHANT_SESSION_COOKIE_NAME } from '../services/authService.js'
 import { validateWebhookUrl, validateWebhookUrlDns } from '../lib/urlValidator.js'
 import { parseInstaPayPaymentLink } from '../lib/instapayPaymentLink.js'
+import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
 import { requireMerchant, hasMerchantStepUp, sendMerchantStepUpRequired } from '../middleware/requireMerchant.js'
 import { encryptCredential, decryptCredential } from '../lib/credentialCrypto.js'
 import { sendInternalError } from '../lib/safeError.js'
@@ -48,6 +50,9 @@ export function safeMerchantSettings(client: any) {
     email: client.email,
     instapayHandle: client.instapayHandle,
     instapayPaymentUrl: client.instapayPaymentUrl,
+    vodafoneCashNumber: client.vodafoneCashNumber ?? null,
+    vodafoneCashPaymentUrl: client.vodafoneCashPaymentUrl ?? null,
+    vodafoneCashDeviceId: client.vodafoneCashDeviceId ?? null,
     webhookUrl: client.webhookUrl,
     webhookSecret: isApproved ? maskMerchantCredential(client.webhookSecret) : null,
     checkoutTtlMin: client.checkoutTtlMin,
@@ -294,6 +299,9 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
     const {
       instapayPaymentUrl,
       instapayHandle,
+      vodafoneCashNumber,
+      vodafoneCashPaymentUrl,
+      vodafoneCashDeviceId,
       webhookUrl,
       checkoutTtlMin,
       businessName,
@@ -366,8 +374,34 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
 
     // Changing where customer money goes, where webhooks are sent, or the
     // business identity needs a fresh password, not just a live session.
+    const wallet = vodafoneCashNumber === undefined ? undefined
+      : vodafoneCashNumber === null || vodafoneCashNumber === '' ? null : normalizeEgyptMobile(vodafoneCashNumber)
+    if (wallet === null && vodafoneCashNumber !== null && vodafoneCashNumber !== '') {
+      return res.status(400).json({ ok: false, error: 'Enter a valid Vodafone Cash wallet number.' })
+    }
+    const walletChanged = wallet !== undefined && wallet !== (client.vodafoneCashNumber ?? null)
+    const emptyLink = vodafoneCashPaymentUrl === null ||
+      (typeof vodafoneCashPaymentUrl === 'string' && !vodafoneCashPaymentUrl.trim())
+    let walletLink = vodafoneCashPaymentUrl === undefined ? undefined
+      : emptyLink ? null : parseVodafoneCashPaymentLink(vodafoneCashPaymentUrl)
+    if (walletLink === null && !emptyLink) {
+      return res.status(400).json({ ok: false, error: 'Enter a Vodafone Cash transfer link from Ana Vodafone.' })
+    }
+    if (walletLink && !(wallet === undefined ? client.vodafoneCashNumber : wallet)) {
+      return res.status(400).json({ ok: false, error: 'Enter the receiving wallet number before adding a payment link.' })
+    }
+    if (walletChanged && (walletLink === undefined || walletLink === client.vodafoneCashPaymentUrl)) walletLink = null
+    const walletDevice = wallet === null ? null : vodafoneCashDeviceId === '' ? null : vodafoneCashDeviceId
+    if (walletDevice !== undefined && walletDevice !== null) {
+      if (typeof walletDevice !== 'string' || walletDevice.length > 128 ||
+        !(await db.detectorDevice.findFirst({ where: { clientId: client.id, deviceId: walletDevice, revokedAt: null }, select: { id: true } }))) {
+        return res.status(400).json({ ok: false, error: 'Select an active merchant detector.' })
+      }
+    }
     const normalizedWebhookUrl = cleanWebhookUrl === undefined ? undefined : cleanWebhookUrl
     const changesPayoutOrWebhook =
+      walletChanged || (walletLink !== undefined && walletLink !== (client.vodafoneCashPaymentUrl ?? null)) ||
+      (walletDevice !== undefined && walletDevice !== (client.vodafoneCashDeviceId ?? null)) ||
       (cleanPaymentUrl !== undefined && (cleanPaymentUrl || null) !== (client.instapayPaymentUrl || null)) ||
       (cleanHandle !== undefined && cleanHandle !== client.instapayHandle) ||
       (normalizedWebhookUrl !== undefined && (normalizedWebhookUrl || null) !== (client.webhookUrl || null))
@@ -386,6 +420,9 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
       where: { id: client.id },
       data: {
         instapayPaymentUrl: cleanPaymentUrl,
+        vodafoneCashNumber: wallet,
+        vodafoneCashPaymentUrl: walletLink,
+        vodafoneCashDeviceId: walletDevice === undefined && walletChanged ? null : walletDevice,
         instapayHandle: cleanHandle !== undefined ? cleanHandle : undefined,
         webhookUrl: cleanWebhookUrl,
         checkoutTtlMin: ttl !== undefined ? Math.max(1, Math.round(ttl)) : undefined,
@@ -398,7 +435,7 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
       },
     })
 
-    if (ttl !== undefined) {
+    if (ttl !== undefined && Math.max(1, Math.round(ttl)) !== client.checkoutTtlMin) {
       const ttlMin = Math.max(1, Math.round(ttl))
       const newExpiresAt = new Date(Date.now() + ttlMin * 60 * 1000)
       await db.transaction
@@ -417,6 +454,10 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
 
     return res.json({ ok: true, settings: safeMerchantSettings(updated) })
   } catch (err: unknown) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'P2002' &&
+      'meta' in err && JSON.stringify(err.meta).includes('vodafoneCashNumber')) {
+      return res.status(409).json({ ok: false, error: 'This Vodafone Cash wallet is already configured.' })
+    }
     return sendInternalError(res, err, 'Failed to update settings')
   }
 })

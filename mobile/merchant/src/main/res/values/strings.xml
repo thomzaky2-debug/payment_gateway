@@ -35,7 +35,10 @@
     <string name="no_pending_uploads">No queued events</string>
     <string name="open_notification_access">Set up notification access</string>
     <string name="privacy_title">Built for payment notifications only</string>
-    <string name="privacy_summary">The detector processes supported InstaPay notifications and never displays unrelated notification content.</string>
+    <string name="privacy_summary">The detector processes supported InstaPay and VF-Cash receipt notifications.</string>
+    <string name="vodafone_review_hint">Verify this Vodafone Cash transfer in your wallet history, then confirm it on the NilePay website.</string>
+    <string name="payment_method">Payment method</string>
+    <string name="vodafone_cash">Vodafone Cash</string>
     <string name="detection_needs_setup">Needs setup</string>
     <string name="detection_needs_setup_detail">Complete the setup below to keep detection running.</string>
     <string name="merchant_account">Merchant account</string>
@@ -66,7 +69,7 @@
     <string name="login_failed">Unable to sign in.</string>
     <string name="notification_access_on">Enabled</string>
     <string name="detection_ready">Detector ready</string>
-    <string name="detection_ready_detail">NilePay is listening for supported InstaPay payment notifications.</string>
+    <string name="detection_ready_detail">NilePay is listening for supported InstaPay and Vodafone Cash receipts.</string>
     <string name="queued_uploads">%1$d queued event(s)</string>
     <string name="attention_uploads">%1$d event(s) need attention</string>
     <string name="action_refresh">Refresh live data</string>
@@ -113,7 +116,7 @@
     <string name="keep_signed_in">Stay signed in</string>
     <string name="data_notice_title">Privacy and data use</string>
     <string name="close_notice">Close</string>
-    <string name="data_notice_body">NilePay is operated by Premium Service. NilePay Merchant uses your merchant account to show payments and connect this device to your business.\n\nWith your consent and Android notification access, it processes supported InstaPay payment notifications in the background. Amount, sender handle, reference, timestamp, event and device identifiers, and app and Android versions are sent to the NilePay API over HTTPS for payment matching. Other apps’ notifications are ignored. Raw notification text is not stored or uploaded.\n\nParsed events wait in a local queue when delivery fails and are removed after successful delivery. Events older than seven days are discarded when the queue is processed; older entries may also be removed to keep the queue bounded. Authentication credentials are encrypted on this device. Server records are separate from the local queue.\n\nTo stop collection, disable NilePay notification access in Android settings or sign out. Signing out clears local credentials and consent; it does not delete your merchant account or existing server records. This app currently supports sign-in to an existing merchant account.\n\nPrivacy and support: nilepay.customers@gmail.com. Open the full policy for retention and provider details. To request deletion, use Settings → Delete account and verify your registered email. Public requests have a 72-hour cancellation period before daily cleanup removes or replaces personal fields. Limited pseudonymized payment records remain for the period stated in the full policy.</string>
+    <string name="data_notice_body">NilePay is operated by Premium Service. NilePay Merchant uses your merchant account to show payments and connect this device to your business.\n\nWith your consent and Android notification access, it processes official InstaPay payment notifications and VF-Cash receipt notifications from supported SMS apps in the background. It sends the amount, InstaPay handle or wallet phone numbers, reference, timestamp, event and device identifiers, and app and Android versions to the NilePay API over HTTPS. Vodafone Cash receipts require merchant verification. Raw SMS text, payer names from the SMS and wallet balances are not stored or uploaded.\n\nParsed events wait in a local queue when delivery fails and are removed after successful delivery. Events older than seven days are discarded when the queue is processed; older entries may also be removed to keep the queue bounded. Authentication credentials are encrypted on this device. Server records are separate from the local queue.\n\nTo stop collection, disable NilePay notification access in Android settings or sign out. Signing out clears local credentials and consent; it does not delete your merchant account or existing server records. This app currently supports sign-in to an existing merchant account.\n\nPrivacy and support: nilepay.customers@gmail.com. Open the full policy for retention and provider details. To request deletion, use Settings → Delete account and verify your registered email. Public requests have a 72-hour cancellation period before daily cleanup removes or replaces personal fields. Limited pseudonymized payment records remain for the period stated in the full policy.</string>
     <string name="delete_account_title">Delete account</string>
     <string name="delete_account_detail">Request deletion and verify your email</string>
     <string name="full_privacy_policy">Full privacy policy</string>
@@ -132,7 +135,7 @@
     <string name="keep_alive_channel_name">NilePay Continuous Detector</string>
     <string name="keep_alive_channel_desc">Keeps payment detection active in the background without battery termination</string>
     <string name="keep_alive_notification_title">NilePay Detector Active</string>
-    <string name="keep_alive_notification_text">Listening continuously for incoming InstaPay payments</string>
+    <string name="keep_alive_notification_text">Listening for incoming InstaPay and Vodafone Cash payments</string>
     <string name="battery_protection_title">Unrestricted battery usage</string>
     <string name="battery_protection_on">Unrestricted (Protected from battery kill)</string>
     <string name="battery_protection_off">Restricted — tap below to prevent background stops</string>

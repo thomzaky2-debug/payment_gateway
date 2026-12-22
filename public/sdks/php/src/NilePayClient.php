@@ -2,7 +2,7 @@
 namespace NilePay;
 
 final class NilePayClient {
-  public function __construct(private string $apiKey, private string $baseUrl = 'https://nilepay-api.runasp.net') {
+  public function __construct(private string $apiKey, private string $baseUrl = 'https://nilepay-api-v2.runasp.net') {
     if ($apiKey === '' || preg_match('/[\r\n]/', $apiKey)) throw new \InvalidArgumentException('Valid apiKey is required');
   }
   public function createCheckout(array $payload, string $idempotencyKey): array {

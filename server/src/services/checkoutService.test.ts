@@ -58,6 +58,9 @@ function merchant(overrides: Partial<Client> = {}): Client {
     businessType: 'E-commerce',
     instapayHandle: 'merchant@instapay',
     instapayPaymentUrl: null,
+    vodafoneCashNumber: null,
+    vodafoneCashPaymentUrl: null,
+    vodafoneCashDeviceId: null,
     firstName: null,
     lastName: null,
     whatsappNumber: null,
@@ -108,8 +111,9 @@ test('checkout creation counts active pending reservations inside a serializable
       count: async (args: any) => {
         assert.equal(args.where.clientId, freshClient.id)
         assert.equal(args.where.purpose, 'CHECKOUT')
-        assert.equal(args.where.status, 'PENDING')
-        assert.ok(args.where.expiresAt.gt instanceof Date)
+        assert.equal(args.where.OR[0].status, 'PENDING')
+        assert.ok(args.where.OR[0].expiresAt.gt instanceof Date)
+        assert.deepEqual(args.where.OR[1], { status: 'PENDING_VERIFICATION' })
         return 1
       },
       create: async () => {

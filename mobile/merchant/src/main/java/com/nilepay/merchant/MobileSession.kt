@@ -6,6 +6,7 @@ import com.nilepay.core.model.AuthTokens
 import com.nilepay.core.security.KeystoreCryptoManager
 import com.nilepay.core.storage.EncryptedTokenStorage
 import com.nilepay.core.network.NetworkFactory
+import com.nilepay.merchant.detection.InstaPayParser
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -40,7 +41,8 @@ data class MerchantPayment(
     val receivedAmountEgp: Double? = null,
     val expiresAt: String? = null,
     val source: String = "checkout",
-    val productCategory: String? = null
+    val productCategory: String? = null,
+    val paymentMethod: String = "INSTAPAY"
 )
 
 data class PaymentPage(val payments: List<MerchantPayment>, val nextCursor: String?)
@@ -56,14 +58,30 @@ class MerchantSession(context: Context) {
     private val statePrefs = appContext.getSharedPreferences("nilepay_merchant_state", Context.MODE_PRIVATE)
 
     val isSignedIn: Boolean get() = tokens.hasValidSession()
-    val hasDisclosureConsent: Boolean get() = statePrefs.getInt("disclosure_version", 0) == 2 && statePrefs.getLong("disclosure_consent_at", 0L) > 0L
+    val hasDisclosureConsent: Boolean get() = statePrefs.getInt("disclosure_version", 0) == 3 && statePrefs.getLong("disclosure_consent_at", 0L) > 0L
     val businessName: String get() = decrypt("business_name") ?: ""
     val merchantEmail: String get() = decrypt("merchant_email") ?: ""
     val deviceToken: String? get() = decrypt("device_token")
+    internal val detectionMerchantKey: String? get() = detectionKey(merchantEmail)
     val lastHeartbeatAt: Long get() = statePrefs.getLong("last_heartbeat_at", 0L)
     val lastDetectedAt: Long get() = statePrefs.getLong("last_detected_at", 0L)
 
     val gatewayClient: MobileGatewayClient by lazy { MobileGatewayClient(this) }
+
+    internal data class DetectorIdentity(val merchantKey: String, val token: String)
+
+    internal fun detectorIdentity(): DetectorIdentity? {
+        if (!hasDisclosureConsent || !isSignedIn) return null
+        // Both fields come from one preferences snapshot, including during an account switch.
+        val snapshot = prefs.all
+        val key = (snapshot["merchant_email"] as? String)?.let(crypto::decrypt)?.let(::detectionKey) ?: return null
+        val token = (snapshot["device_token"] as? String)?.let(crypto::decrypt)?.takeIf { it.isNotBlank() } ?: return null
+        return DetectorIdentity(key, token)
+    }
+
+    // Retain the original namespace so already queued Vodafone Cash receipts remain readable.
+    private fun detectionKey(email: String): String? = email.takeIf { it.isNotBlank() }
+        ?.let { InstaPayParser.eventId(it.lowercase(), 0, "vodafone-merchant") }
 
     fun saveSignedIn(authTokens: AuthTokens, deviceToken: String, businessName: String, email: String) {
         tokens.saveTokens(authTokens)
@@ -75,7 +93,7 @@ class MerchantSession(context: Context) {
     }
 
     fun recordConsent() {
-        statePrefs.edit().putInt("disclosure_version", 2).putLong("disclosure_consent_at", System.currentTimeMillis()).apply()
+        statePrefs.edit().putInt("disclosure_version", 3).putLong("disclosure_consent_at", System.currentTimeMillis()).apply()
     }
 
     fun recordHeartbeat() = statePrefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
@@ -207,7 +225,8 @@ class MobileGatewayClient(
                     receivedAmountEgp = if (item.isNull("receivedAmountEgp")) null else item.optDouble("receivedAmountEgp"),
                     expiresAt = item.optString("expiresAt").takeIf { it.isNotBlank() && it != "null" },
                     source = item.optString("source", "checkout"),
-                    productCategory = item.optString("productCategory").takeIf { it.isNotBlank() && it != "null" }
+                    productCategory = item.optString("productCategory").takeIf { it.isNotBlank() && it != "null" },
+                    paymentMethod = item.optString("paymentMethod", "INSTAPAY")
                 )
             }
             return PaymentPage(payments, parsed.optString("nextCursor").takeIf { it.isNotBlank() && it != "null" })

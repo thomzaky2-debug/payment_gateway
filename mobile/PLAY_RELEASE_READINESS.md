@@ -16,7 +16,7 @@ The app is not yet approved or ready for production submission. Debug installati
 ## Operator decisions required before publication
 
 1. Operator: **Premium Service**. Privacy/support: **nilepay.customers@gmail.com**. Supply the actual hosting/database backup and infrastructure log schedules. Review the five-year deleted-account payment retention with your local adviser: it is an operational default, not a verified statutory mandate.
-2. Deploy the API to publish `https://nilepay-api.runasp.net/privacy` and update the deletion-page text. Verify both pages without login before adding the privacy URL and `https://nilepay-api.runasp.net/account-deletion` to Play Console. Rebuild the APK for the new links.
+2. Deploy the API to publish `https://nilepay-api-v2.runasp.net/privacy` and update the deletion-page text. Verify both pages without login before adding the privacy URL and `https://nilepay-api-v2.runasp.net/account-deletion` to Play Console. Rebuild the APK for the new links.
 3. Verify the public deletion flow with a dedicated disposable test account, including email delivery, cancellation window, eventual scrubbing, and revoked credentials. The daily worker must stay running. Do not test by deleting a real merchant account. Retained data is pseudonymized, not necessarily irreversibly anonymized.
 4. Complete Data safety and financial-features declarations based on actual functionality. Review merchant email/account data, payment information, sender handles, device identifiers, diagnostics, and third-party processors. Do not claim “no collection.”
 5. Provide reviewers with a dedicated test merchant and reliable OTP access instructions. Never include production credentials in the repository or listing.
