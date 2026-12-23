@@ -69,7 +69,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       titleEn: 'Direct-to-Merchant Settlement (0s Hold)',
       titleAr: 'تسوية فورية مباشرة لحساب التاجر (بدون احتجاز)',
       descEn:
-        'Customer transfers go directly from their bank or wallet into your own InstaPay account. NilePay never holds or delays your funds.',
+        'Customer transfers go directly from their bank or wallet into your own InstaPay account or Vodafone Cash wallet. NilePay never holds or delays your funds.',
       descAr:
         'تنتقل تحويلات العملاء مباشرة من حسابهم البنكي أو محفظتهم إلى حسابك في إنستاباي فوراً دون أي وسطاء أو فترات احتجاز للأموال.',
     },
@@ -79,7 +79,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       titleEn: '24/7 Continuous Android Companion',
       titleAr: 'تطبيق كاشف أندرويد يعمل باستمرار 24/7',
       descEn:
-        'Powered by a protected foreground service, WakeLock capture, and unrestricted battery mode so incoming InstaPay notifications are detected in real time.',
+        'Powered by a protected foreground service, WakeLock capture, and unrestricted battery mode so incoming InstaPay and Vodafone Cash (VF-Cash SMS) notifications are detected in real time.',
       descAr:
         'يعمل بخدمة أمامية محمية وإعفاء من قيود البطارية لرصد إشعارات إنستاباي فور وصولها حتى أثناء قفل الشاشة.',
     },
@@ -126,7 +126,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       titleEn: 'Android Companion App Enrollment & Keep-Alive Protection',
       titleAr: 'ربط تطبيق NilePay Merchant وحماية العمل بالخلفية',
       descEn:
-        'Download and install the signed NilePay Merchant APK on the Android phone that receives your InstaPay notifications. Sign in with your merchant email, password, and 6-digit OTP, accept the privacy disclosure, enable Notification Access, and allow Unrestricted Battery Usage. The app runs a continuous foreground service with 90-second heartbeats and automatic boot recovery.',
+        'Download and install the signed NilePay Merchant APK on the Android phone that receives your InstaPay and VF-Cash SMS notifications. Sign in with your merchant email, password, and 6-digit OTP, accept the privacy disclosure, enable Notification Access, and allow Unrestricted Battery Usage. The app runs a continuous foreground service with 90-second heartbeats and automatic boot recovery.',
       descAr:
         'ثبّت تطبيق NilePay Merchant الرسمي على هاتف الأندرويد المستلم لإشعارات إنستاباي. سجّل الدخول ببريدك وكلمة المرور ورمز التحقق، وفعّل صلاحية الوصول للإشعارات والعمل غير المقيّد للبطارية لضمان عمل الكاشف باستمرار وإرسال نبضات اتصال كل 90 ثانية.',
       tagsEn: ['Foreground Keep-Alive Service', '90s Live Heartbeat', 'Offline Local Queue (Room DB)'],
@@ -149,10 +149,10 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       step: '04',
       color: '#059669',
       icon: <CreditCard size={19} color="white" />,
-      titleEn: 'Customer Transfers via Official InstaPay App',
+      titleEn: 'Customer Transfers via InstaPay or Vodafone Cash',
       titleAr: 'تحويل العميل عبر تطبيق إنستاباي الرسمي',
       descEn:
-        'The customer views your verified store identity on the checkout screen, opens your InstaPay payment link or QR code, and authorizes the instant transfer inside the official InstaPay app (com.egyptianbanks.instapay). The money settles directly into your linked bank account or wallet within seconds.',
+        'The customer views your verified store identity on the checkout screen, chooses InstaPay or Vodafone Cash, and authorizes the instant transfer inside the official InstaPay app (com.egyptianbanks.instapay) or Ana Vodafone / Vodafone Cash. The money settles directly into your linked bank account or wallet within seconds.',
       descAr:
         'يرى العميل هوية متجرك الموثقة في شاشة الدفع، ويفتح رابط إنستاباي لإتمام التحويل اللحظي عبر تطبيق إنستاباي الرسمي. تصل الأموال مباشرة إلى حسابك البنكي خلال ثوانٍ.',
       tagsEn: ['Instant Bank Transfer', 'Verified Store Branding', 'Zero Middleman Custody'],
@@ -165,7 +165,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       titleEn: 'Instant Notification Parsing & Settlement Matching',
       titleAr: 'التقاط الإشعار والمطابقة الذكية للمدفوعات',
       descEn:
-        'As soon as the InstaPay receipt notification lands on your Android phone, NilePay Merchant acquires a WakeLock, parses the amount, sender handle, bank reference, and timestamp, and dispatches an expedited HTTPS webhook to NilePay. The Settlement Engine matches the payment against active PENDING sessions and applies your configured tolerance rules.',
+        'As soon as the InstaPay or VF-Cash SMS receipt notification lands on your Android phone, NilePay Merchant acquires a WakeLock, parses the amount, sender identifier, reference, and timestamp, and dispatches an expedited HTTPS webhook to NilePay. The Settlement Engine matches the payment against active PENDING sessions and applies your configured tolerance rules.',
       descAr:
         'فور وصول إشعار الإيصال من تطبيق إنستاباي على هاتفك، يستخرج تطبيق NilePay Merchant المبلغ، عنوان المرسل، والمرجع البنكي، ويرسلها فوراً عبر اتصال مشفر HTTPS إلى خادم نايل باي لمطابقتها مع الجلسات النشطة وتطبيق قواعد الدفعات الزائدة أو الناقصة.',
       tagsEn: ['Exact → CONFIRMED', 'Overpaid / Underpaid Rules', 'Unmatched & Late Detection'],
@@ -202,7 +202,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       bg: isDark ? 'rgba(59, 130, 246, 0.14)' : '#eff6ff',
       titleEn: 'Pending Customer Transfer',
       titleAr: 'بانتظار التحويل (Pending)',
-      descEn: 'Active checkout session waiting for the customer to complete the InstaPay transfer within the configured session TTL.',
+      descEn: 'Active checkout session waiting for the customer to complete the InstaPay or Vodafone Cash transfer within the configured session TTL.',
       descAr: 'جلسة دفع نشطة بانتظار إتمام العميل للتحويل عبر إنستاباي خلال المهلة المحددة.',
     },
     {
@@ -220,7 +220,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
       bg: isDark ? 'rgba(139, 92, 246, 0.14)' : '#f5f3ff',
       titleEn: 'Unmatched or Late Transfer',
       titleAr: 'تحويل غير مطابق أو متأخر',
-      descEn: 'An InstaPay transfer arrived without an active session or after session expiry. Safely captured so no customer payment is ever lost.',
+      descEn: 'An InstaPay or Vodafone Cash transfer arrived without an active session or after session expiry. Safely captured so no customer payment is ever lost.',
       descAr: 'تحويل وصل بعد انتهاء مهلة الجلسة أو بدون جلسة مطابقة؛ يتم حفظه في المراجعة اليدوية لضمان عدم ضياع أي تحويل للعملاء.',
     },
     {
@@ -369,7 +369,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
                       border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bae6fd',
                     }}
                   >
-                    {isRtl ? 'بنية الدفع اللحظي المتكاملة' : 'REAL-TIME INSTAPAY INFRASTRUCTURE'}
+                    {isRtl ? 'بنية الدفع اللحظي المتكاملة (إنستاباي وفودافون كاش)' : 'REAL-TIME INSTAPAY & VODAFONE CASH INFRASTRUCTURE'}
                   </span>
                 </div>
                 <p style={{ fontSize: '13.5px', color: textSecondary, margin: '4px 0 0 0' }}>
@@ -401,8 +401,8 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
 
           <p style={{ fontSize: '14px', lineHeight: 1.75, color: isDark ? '#cbd5e1' : '#334155', margin: 0, maxWidth: '980px' }}>
             {isRtl
-              ? 'نايل باي (NilePay) هي بوابة دفع وتأكيد آلي للمدفوعات اللحظية عبر شبكة إنستاباي (InstaPay) في مصر. تتيح للتجار والشركات والمتاجر الإلكترونية استقبال التحويلات البنكية اللحظية مباشرة في حساباتهم البنكية الخاصة دون أي وسيط مالي يحتجز الأموال، مع أتمتة كاملة لعملية التحقق من الإيصالات، مطابقة المبالغ، وتأكيد الطلبات لحظياً عبر تطبيق NilePay Merchant والواجهة البرمجية (REST API & Webhooks).'
-              : 'NilePay is an automated payment orchestration and verification gateway built for Egypt’s InstaPay real-time payment network. It empowers merchants, e-commerce stores, and SaaS platforms to accept instant bank transfers directly into their own InstaPay accounts with zero intermediary fund custody — automating receipt detection, amount reconciliation, exception handling, and webhook order fulfillment in real time.'}
+              ? 'نايل باي (NilePay) هي بوابة دفع وتأكيد آلي للمدفوعات اللحظية عبر شبكة إنستاباي (InstaPay) ومحافظ فودافون كاش (Vodafone Cash) في مصر. تتيح للتجار والشركات والمتاجر الإلكترونية استقبال التحويلات مباشرة في حساباتهم البنكية ومحافظهم الخاصة دون أي وسيط مالي يحتجز الأموال، مع أتمتة كاملة لعملية التحقق من الإيصالات، مطابقة المبالغ، وتأكيد الطلبات لحظياً عبر تطبيق NilePay Merchant والواجهة البرمجية (REST API & Webhooks).'
+              : 'NilePay is an automated payment orchestration and verification gateway built for Egypt’s InstaPay real-time payment network and Vodafone Cash wallets. It empowers merchants, e-commerce stores, and SaaS platforms to accept instant transfers directly into their own accounts and wallets with zero intermediary fund custody — automating receipt detection, amount reconciliation, exception handling, and webhook order fulfillment in real time.'}
           </p>
 
           {/* 4 Core Pillars */}
@@ -836,7 +836,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
                   titleEn: 'Strict Package Filtering & Privacy',
                   titleAr: 'خصوصية تامة وفلترة مخصصة لإنستاباي فقط',
                   descEn:
-                    'The NotificationListenerService only inspects notifications from com.egyptianbanks.instapay. All other apps on your phone are completely ignored, and raw notification text is never stored on the server.',
+                    'The NotificationListenerService only inspects notifications from com.egyptianbanks.instapay and VF-Cash SMS receipts from supported SMS apps. All other apps on your phone are completely ignored, and raw notification or SMS text is never stored on the server.',
                   descAr:
                     'يفحص التطبيق إشعارات حزمة تطبيق إنستاباي الرسمي فقط (com.egyptianbanks.instapay) ويتجاهل أي إشعارات أخرى على الهاتف تماماً للحفاظ على الخصوصية.',
                 },

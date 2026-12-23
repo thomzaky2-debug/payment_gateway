@@ -1028,7 +1028,7 @@ export function LoginPage({ onLogin, showToast }: LoginPageProps) {
                           <span style={{ color: 'var(--auth-muted)', fontSize: '11px' }}>
                             {lang === 'ar'
                               ? 'يمكنك إكمال التسجيل الآن واستكشاف لوحة التحكم، ثم إضافة رابط إنستاباي في أي وقت من الإعدادات > بوابة الدفع قبل تفعيل المعاملات الحية.'
-                              : 'You can complete registration now to explore your dashboard, and set your InstaPay payment link under Settings > Checkout before enabling live payments.'}
+                              : 'You can complete registration now to explore your dashboard, and set your InstaPay payment link and Vodafone Cash wallet under Settings > Checkout before enabling live payments.'}
                           </span>
                         </div>
                       </div>

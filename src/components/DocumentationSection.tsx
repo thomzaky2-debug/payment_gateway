@@ -861,7 +861,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
             <p style={{ fontSize: '13px', color: textSecondary, lineHeight: 1.6, margin: 0 }}>
               {isRtl
                 ? 'توفر بوابة إنستاباي تكاملاً سلساً لقبول التحويلات اللحظية المباشرة في مصر بالجنيه المصري (EGP). يقوم نظامنا بمطابقة الإشعارات تلقائياً بدقة متناهية وإرسال ردود ويب هوك موقّعة بتشفير HMAC-SHA256 إلى خادم متجرك فور تأكيد التحويل.'
-                : 'InstaPay Gateway provides direct, real-time Egyptian Pound (EGP) payment acceptance for online merchants. Our companion detector verifies receipts in real-time, matches sessions, and dispatches HMAC-SHA256 cryptographically signed webhook notifications directly to your server.'}
+                : 'NilePay Gateway provides direct, real-time Egyptian Pound (EGP) payment acceptance for InstaPay and Vodafone Cash. Our companion detector verifies receipts in real-time, matches sessions, and dispatches HMAC-SHA256 cryptographically signed webhook notifications directly to your server.'}
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginTop: '20px' }}>
@@ -1030,7 +1030,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                     POST /api/v1/checkout/create
                   </h4>
                   <p style={{ fontSize: '13px', color: textSecondary, margin: '4px 0 0 0' }}>
-                    {isRtl ? 'إنشاء جلسة دفع جديدة والحصول على رابط الدفع السريع والعميق' : 'Creates an InstaPay payment session with dynamic checkout & deep link URLs.'}
+                    {isRtl ? 'إنشاء جلسة دفع جديدة (إنستاباي أو فودافون كاش) والحصول على رابط الدفع' : 'Creates an InstaPay or Vodafone Cash payment session with dynamic checkout & deep link URLs.'}
                   </p>
                 </div>
                 <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', padding: '4px 10px', borderRadius: '20px' }}>

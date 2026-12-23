@@ -4,14 +4,14 @@ import './MerchantIntegrationGuide.css';
 export function MerchantIntegrationGuide({baseUrl}:{baseUrl:string}) {
   const {isDark}=useTheme();const {isRtl}=useLanguage();
   const steps=isRtl?[
-    ['جهّز حساب التاجر','أكمل الموافقة وبيانات InstaPay، وفعّل خطة أو تجربة مؤهلة. ثبّت كاشف التاجر وامنحه وصول الإشعارات مع اتصال بالإنترنت.'],
+    ['جهّز حساب التاجر','أكمل الموافقة وبيانات InstaPay وفودافون كاش، وفعّل خطة أو تجربة مؤهلة. ثبّت كاشف التاجر وامنحه وصول الإشعارات مع اتصال بالإنترنت.'],
     ['احتفظ بالمفاتيح على خادمك','انسخ مفتاح API وسر الويب هوك من المطورين إلى متغيرات بيئة الخادم فقط. احسب السعر من قاعدة بيانات متجرك، ولا تثق بمبلغ يرسله المتصفح.'],
     ['أنشئ الطلب واحفظ جلسة الدفع','احفظ الطلب ومفتاح Idempotency-Key ثابتاً لكل محاولة دفع. أرسل create من الخادم، واحفظ sessionId ثم وجّه العميل إلى checkoutUrl. لا تولّد مفتاحاً جديداً عند إعادة طلب فشل اتصالُه.'],
     ['اضبط الويب هوك','من الإعدادات ← Webhooks اضبط رابط HTTPS عاماً. تحقّق من التوقيع على البايتات الأصلية ومن الوقت خلال 300 ثانية، واحفظ X-Instapay-Event-Id لمنع التكرار. المعرّف والوقت في الترويسات، وليسا مضمونين في JSON.'],
     ['نفّذ الطلب مرة واحدة','اربط sessionId بطلبك، وتحقّق من المبلغ المتوقع والعملة وحالة CONFIRMED. احفظ تأكيد الطلب ومنح المنتج ومنع التكرار في معاملة قاعدة بيانات واحدة، ثم أعد 200. إعادة التوجيه عبر returnUrl لا تثبت الدفع.'],
     ['اختبر ثم انتقل للإنتاج','شغّل المثال المحلي دون تحويلات بنكية. اختبر إعادة الطلب والتوقيعات المرفوضة والتكرار وانقطاع الخادم وحالات المبلغ والمهلة. استخدم status من الخادم للمصالحة؛ لا تعالج UNDERPAID أو OVERPAID كتأكيد مستقل.'],
   ]:[
-    ['Prepare the merchant account','Complete approval and InstaPay/payment settings, activate a valid plan or eligible trial, and configure the Merchant detector with notification access and internet connectivity.'],
+    ['Prepare the merchant account','Complete approval and InstaPay / Vodafone Cash payment settings, activate a valid plan or eligible trial, and configure the Merchant detector with notification access and internet connectivity.'],
     ['Keep credentials on your server','Copy the API key and webhook secret from Developers into server environment variables. Calculate the order total from your own catalog; never trust browser-supplied prices.'],
     ['Create an order and persist its checkout','Save the order and a stable Idempotency-Key per payment attempt. Call create from your server using catalog-calculated prices; when items and amount are both sent, they must match. Save sessionId, then redirect to checkoutUrl. Network retries reuse the exact payload and key.'],
     ['Configure the webhook','In Settings → Webhooks, save a public HTTPS receiver URL. Verify HMAC over raw bytes and a timestamp within 300 seconds. Persist X-Instapay-Event-Id. Event ID and delivery timestamp are headers, not guaranteed JSON fields.'],

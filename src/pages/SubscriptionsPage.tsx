@@ -533,7 +533,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               {isRtl ? 'الاشتراكات المتكررة والفواتير' : 'Recurring Subscriptions & Invoices'}
             </h1>
             <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff', color: isDark ? '#a5b4fc' : '#4f46e5', border: isDark ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid #c7d2fe' }}>
-              InstaPay Automated Schedules
+              NilePay Automated Schedules
             </span>
           </div>
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: textSecondary }}>

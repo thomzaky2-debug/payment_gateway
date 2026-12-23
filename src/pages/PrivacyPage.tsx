@@ -82,7 +82,7 @@ export function PrivacyPage({ inApp = false }: PrivacyPageProps) {
       titleEn: '2. Notification Access & Background Detection',
       titleAr: '٢. الوصول إلى الإشعارات والكشف التلقائي في الخلفية',
       contentEn:
-        'With explicit merchant consent and system permissions, the NilePay Merchant APK processes only payment notifications received from the official InstaPay application. It parses transaction amounts, sender identifiers, references, and timestamps, then transmits them securely via encrypted HTTPS to match customer payments to merchant invoices. Other applications’ notifications are strictly ignored. Raw notification text is never stored or shared.',
+        'With explicit merchant consent and system permissions, the NilePay Merchant APK processes only official InstaPay payment notifications and VF-Cash SMS receipt notifications from supported SMS apps. It parses transaction amounts, sender identifiers, references, and timestamps, then transmits them securely via encrypted HTTPS to match customer payments to merchant invoices. Other applications’ notifications are strictly ignored. Raw notification or SMS text, payer names, and wallet balances are never stored or shared.',
       contentAr:
         'بموجب موافقة صريحة من التاجر وأذونات نظام أندرويد، يعالج تطبيق NilePay Merchant حصرياً إشعارات الدفع الواردة من تطبيق إنستاباي الرسمي. يتم استخراج مبالغ التحويلات، اسم/معرّف الراسل، والرقم المرجعي وإرسالها مشفرة عبر HTTPS لمطابقة الفواتير. يتم تجاهل إشعارات أي تطبيقات أخرى بالكامل، ولا يتم حفظ أو مشاركة نصوص الإشعارات الأصلية.',
     },
