@@ -2,6 +2,9 @@ import type { Client, DetectorDevice } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { db } from '../db.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { confirmOrdinaryCheckout } from './settlementService.js'
+import { kickWebhookWorker } from '../workers/webhookRetryWorker.js'
+import { emitCheckoutUpdate } from './notificationService.js'
 
 export async function recordVodafoneCashReceipt(
   client: Client,
@@ -21,15 +24,15 @@ export async function recordVodafoneCashReceipt(
   }
   if (transactionTime.getTime() < now.getTime() - 7 * 86_400_000) return 'IGNORED' as const
 
-  return db.$transaction(async tx => {
+  const outcome = await db.$transaction(async tx => {
     const merchant = await tx.client.findUnique({ where: { id: client.id } })
     const wallet = merchant?.vodafoneCashNumber
     if (!merchant?.isActive || merchant.approvalStatus !== 'APPROVED' || !wallet ||
         (recipient && recipient !== wallet) || (!recipient && merchant.vodafoneCashDeviceId !== device.deviceId)) {
-      return 'IGNORED' as const
+      return { status: 'IGNORED' as const }
     }
     if (!(await tx.detectorDevice.findFirst({ where: { id: device.id, clientId: client.id, revokedAt: null }, select: { id: true } }))) {
-      return 'IGNORED' as const
+      return { status: 'IGNORED' as const }
     }
     const paymentMethod = 'VODAFONE_CASH'
     const eventKey = createHash('sha256').update(`vodafone-cash|${wallet}|${reference}`).digest('hex')
@@ -40,7 +43,12 @@ export async function recordVodafoneCashReceipt(
         paymentMethod, reference, senderHandle: sender, amountCents, occurredAt: transactionTime,
       }],
     })
-    if (!receipt.count) return 'DUPLICATE' as const
+    if (!receipt.count) return { status: 'DUPLICATE' as const }
+
+    const incomingEvent = await tx.incomingPaymentEvent.findUnique({
+      where: { eventKey },
+      select: { id: true },
+    })
 
     // The provider message gives time to the minute. Treat that minute as an
     // interval and leave any ambiguity to the merchant's wallet history.
@@ -56,23 +64,72 @@ export async function recordVodafoneCashReceipt(
     const candidate = candidates.length === 1 && onlyCandidate.status === 'PENDING' && onlyCandidate.expiresAt > now
       ? onlyCandidate : null
     const amountEgp = amountCents / 100
-    const changed = candidate && await tx.transaction.updateMany({
-      where: { id: candidate.id, paymentMethod, status: 'PENDING' },
-      data: {
-        status: 'PENDING_VERIFICATION', detectedRef: reference, detectedAt: now,
-        detectedAmountEgp: amountEgp, detectedAmountCents: amountCents,
-      },
-    })
-    const matched = changed?.count === 1
-    if (!matched) {
-      await tx.mismatchedPayment.create({
-        data: { clientId: client.id, paymentMethod, senderHandle: sender, amountEgp, amountCents, reference },
-      })
+
+    if (candidate && incomingEvent) {
+      return {
+        status: 'MATCHED' as const,
+        candidateId: candidate.id,
+        incomingEventId: incomingEvent.id,
+        eventKey,
+        amountEgp,
+      }
     }
+
+    await tx.mismatchedPayment.create({
+      data: { clientId: client.id, paymentMethod, senderHandle: sender, amountEgp, amountCents, reference },
+    })
     await tx.incomingPaymentEvent.update({
       where: { eventKey },
-      data: { result: matched ? 'PENDING_VERIFICATION' : 'UNMATCHED', sessionId: matched ? candidate?.sessionId : null },
+      data: { result: 'UNMATCHED', sessionId: null },
     })
-    return matched ? 'PENDING_VERIFICATION' as const : 'UNMATCHED' as const
+    return { status: 'UNMATCHED' as const }
   }, { isolationLevel: 'Serializable' })
+
+  if (outcome.status !== 'MATCHED') {
+    return outcome.status
+  }
+
+  const settlement = await confirmOrdinaryCheckout({
+    transactionId: outcome.candidateId,
+    clientId: client.id,
+    allowedStatuses: ['PENDING'],
+    paymentMethod: 'VODAFONE_CASH',
+    incomingEventId: outcome.incomingEventId,
+    senderHandle: sender,
+    detectedRef: reference,
+    detectedAt: now,
+    detectedAmountEgp: outcome.amountEgp,
+    detectedAmountCents: amountCents,
+  })
+
+  if (settlement?.newlyConfirmed) {
+    const updatedTx = settlement.transaction
+    void kickWebhookWorker()
+    emitCheckoutUpdate({
+      sessionId: updatedTx.sessionId,
+      status: 'CONFIRMED',
+      amountEgp: updatedTx.amountEgp,
+      detectedAmountEgp: updatedTx.detectedAmountEgp,
+      senderHandle: updatedTx.senderHandle,
+      detectedRef: updatedTx.detectedRef,
+      detectedAt: updatedTx.detectedAt?.toISOString() ?? null,
+    })
+    return 'CONFIRMED' as const
+  }
+
+  await db.mismatchedPayment.create({
+    data: {
+      clientId: client.id,
+      paymentMethod: 'VODAFONE_CASH',
+      senderHandle: sender,
+      amountEgp: outcome.amountEgp,
+      amountCents,
+      reference,
+    },
+  })
+  await db.incomingPaymentEvent.update({
+    where: { eventKey: outcome.eventKey },
+    data: { result: 'UNMATCHED', sessionId: null },
+  })
+  return 'UNMATCHED' as const
 }

@@ -176,7 +176,7 @@ if (isDbOnline) {
     })
     assert.equal(await recordVodafoneCashReceipt(merchant, otherDetector, receipt), 'IGNORED')
     assert.equal(await recordVodafoneCashReceipt(merchant, device, { ...receipt, recipientPhone: payer }), 'IGNORED')
-    assert.equal(await recordVodafoneCashReceipt(merchant, device, receipt), 'PENDING_VERIFICATION')
+    assert.equal(await recordVodafoneCashReceipt(merchant, device, receipt), 'CONFIRMED')
     assert.equal(await recordVodafoneCashReceipt(merchant, device, { ...receipt, recipientPhone: wallet }), 'DUPLICATE')
     const tx = await db.transaction.findUniqueOrThrow({ where: { sessionId: hosted.sessionId } })
     assert.equal(tx.status, 'PENDING_VERIFICATION')
