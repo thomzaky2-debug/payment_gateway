@@ -965,7 +965,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                       ? plan.description ||
                         (isRtl
                           ? `تجربة كاملة مجاناً لمدة ${plan.periodDays || 14} يوم وحتى ${plan.maxTransactions || 50} معاملة لاختبار كافة الميزات.`
-                          : `${plan.periodDays || 14}-Day evaluation free trial with live InstaPay detection and ${plan.maxTransactions || 50} transactions limit.`)
+                          : `${plan.periodDays || 14}-Day evaluation free trial with live InstaPay & Vodafone Cash detection and ${plan.maxTransactions || 50} transactions limit.`)
                       : plan.description ||
                         (isRtl
                           ? `باقة متكاملة للمتاجر توفر حتى ${plan.maxTransactions} معاملة شهرياً.`

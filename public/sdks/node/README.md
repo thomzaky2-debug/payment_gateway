@@ -19,3 +19,19 @@ const routeWebhook = createWebhookRouter({
 ```
 
 Persist the idempotency key before the request. Verify the exact raw webhook body, persist the event ID, and fulfill only a confirmed, amount/currency-matching order. Use a single webhook endpoint as a central router to fan out to multiple downstream services after committing.
+
+
+## Vodafone Cash Support
+
+To create a Vodafone Cash checkout, pass `paymentMethod: 'VODAFONE_CASH'` and `senderPhone`:
+
+```js
+const session = await nilepay.checkout.create({
+  amountEgp: 150,
+  paymentMethod: 'VODAFONE_CASH',
+  senderPhone: '01062090731',
+  note: 'Order #1024',
+});
+```
+
+Or pass `paymentMethod: 'CUSTOMER_CHOICE'` to let the customer choose between InstaPay and Vodafone Cash on the hosted checkout page.

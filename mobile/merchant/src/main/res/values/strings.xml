@@ -11,7 +11,7 @@
     <string name="settings_title">Settings</string>
     <string name="action_profile">Merchant profile</string>
     <string name="overview_greeting">Your payments, at a glance</string>
-    <string name="overview_subtitle">Monitor incoming InstaPay transfers and detector health.</string>
+    <string name="overview_subtitle">Monitor incoming InstaPay and Vodafone Cash transfers and detector health.</string>
     <string name="detector_off">Detection is off</string>
     <string name="detector_off_detail">Enable notification access to start detecting incoming payments.</string>
     <string name="review_detector_setup">Review detector setup</string>

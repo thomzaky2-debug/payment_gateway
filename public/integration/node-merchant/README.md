@@ -78,3 +78,8 @@ Do not use example handles or mock secrets for live payments. A live checkout re
 ## 4. Launch acceptance checks
 
 Start with every item unchecked. Verify checkout create/retry/conflict behavior; valid and invalid signatures; timestamp rejection; duplicate deliveries; unknown sessions; amount/currency mismatches; underpaid/overpaid/expired handling; no fulfillment from browser return; process restart persistence; status reconciliation; key rotation; and failed-delivery logs. `npm test` covers fulfillment and verification. The repository additionally runs a local end-to-end HTTP flow and real-PostgreSQL gateway concurrency tests.
+
+
+## Vodafone Cash Support
+
+This integration also supports `paymentMethod: "VODAFONE_CASH"` with `senderPhone` (or `paymentMethod: "CUSTOMER_CHOICE"` to let customers choose between InstaPay and Vodafone Cash on the hosted checkout page).

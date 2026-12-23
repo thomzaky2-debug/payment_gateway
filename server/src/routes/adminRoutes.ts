@@ -337,8 +337,11 @@ adminRouter.get('/stats', requireAdmin, async (_req: Request, res: Response) => 
 
 adminRouter.get('/transactions', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const { status, limit = '50' } = req.query
+    const { status, method, limit = '50' } = req.query
     const where: any = {}
+    if (method === 'INSTAPAY' || method === 'VODAFONE_CASH') {
+      where.paymentMethod = method
+    }
     if (status && status !== 'all') {
       where.status = String(status).toUpperCase()
     }
@@ -375,6 +378,8 @@ adminRouter.get('/clients', requireAdmin, async (_req: Request, res: Response) =
         email: true,
         instapayHandle: true,
         instapayPaymentUrl: true,
+        vodafoneCashNumber: true,
+        vodafoneCashPaymentUrl: true,
         approvalStatus: true,
         isActive: true,
         apiKey: true,

@@ -166,7 +166,7 @@ export const authApi = {
 // ─── Transactions API ───────────────────────────────────────────────
 
 export const transactionsApi = {
-  async list(params?: { status?: string; search?: string; page?: number; limit?: number }) {
+  async list(params?: { status?: string; search?: string; method?: 'INSTAPAY' | 'VODAFONE_CASH'; page?: number; limit?: number }) {
     const res = await api.get('/transactions', { params })
     return res.data
   },

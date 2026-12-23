@@ -111,15 +111,16 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
   ] : [
     { num: '1', title: 'Install NilePay Merchant', desc: 'Install the current NilePay Merchant app on your Android receiving phone.', icon: <Download size={20} /> },
     { num: '2', title: 'Login with Credentials', desc: 'Sign in with your merchant email, password, and email code, then enroll this phone.', icon: <Shield size={20} /> },
-    { num: '3', title: 'Enable Notification Access', desc: 'Review the notification disclosure and grant notification access to detect supported InstaPay payments.', icon: <Zap size={20} /> },
+    { num: '3', title: 'Enable Notification Access', desc: 'Review the notification disclosure and grant notification access to detect supported InstaPay and Vodafone Cash (VF-Cash SMS) payments.', icon: <Zap size={20} /> },
   ];
 
   /* ──────────────── Device info rows ──────────────── */
   const deviceInfo = [
-    { label: isRtl ? 'معرّف التاجر' : 'Merchant Handle', value: settings?.instapayHandle || (isRtl ? 'لم يتم التعيين' : 'Not set'), icon: <Signal size={15} /> },
+    { label: isRtl ? 'معرّف التاجر (إنستاباي)' : 'Merchant Handle (InstaPay)', value: settings?.instapayHandle || (isRtl ? 'لم يتم التعيين' : 'Not set'), icon: <Signal size={15} /> },
+    { label: isRtl ? 'محفظة فودافون كاش' : 'Vodafone Cash Wallet', value: settings?.vodafoneCashNumber || (isRtl ? 'لم يتم التعيين' : 'Not set'), icon: <Signal size={15} /> },
     { label: isRtl ? 'نسخة التطبيق' : 'App Version', value: latestDevice?.appVersion || '1.0.0', icon: <Cpu size={15} /> },
     { label: isRtl ? 'إصدار أندرويد' : 'Android Version', value: latestDevice?.androidVersion || 'Android 12+', icon: <Smartphone size={15} /> },
-    { label: isRtl ? 'الحزمة المستهدفة' : 'Target Package', value: 'com.egyptianbanks.instapay', icon: <Server size={15} />, copyable: true },
+    { label: isRtl ? 'الحزم المستهدفة' : 'Target Sources', value: 'com.egyptianbanks.instapay / VF-Cash SMS', icon: <Server size={15} />, copyable: true },
     { label: isRtl ? 'حالة رمز الكشف' : 'Token Status', value: settings?.detectToken ? (isRtl ? 'مُفعّل ونشط' : 'Configured & Active') : (isRtl ? 'في انتظار الموافقة' : 'Pending Approval'), icon: <Shield size={15} />, isStatus: true },
   ];
 
@@ -330,8 +331,8 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
               </div>
               <p style={{ fontSize: '12.5px', color: textSecondary, margin: 0, lineHeight: 1.6 }}>
                 {isRtl
-                  ? 'يرصد تطبيق NilePay Merchant إشعارات مدفوعات إنستاباي في الخلفية بعد تسجيل الدخول وربط الجهاز والموافقة على الوصول إلى الإشعارات.'
-                  : 'NilePay Merchant detects supported InstaPay payment notifications in the background after you sign in, enroll your device, and grant notification access.'}
+                  ? 'يرصد تطبيق NilePay Merchant إشعارات مدفوعات إنستاباي ورسائل فودافون كاش (VF-Cash) في الخلفية بعد تسجيل الدخول وربط الجهاز والموافقة على الوصول إلى الإشعارات.'
+                  : 'NilePay Merchant detects supported InstaPay and Vodafone Cash (VF-Cash SMS) payment notifications in the background after you sign in, enroll your device, and grant notification access.'}
               </p>
             </div>
           </div>
@@ -397,7 +398,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
           >
             <Download size={18} />
             <span>
-              {isRtl ? 'تحميل تطبيق NilePay Merchant (الإصدار v1.3.2)' : 'Download NilePay Merchant APK (Release v1.3.2)'}
+              {isRtl ? 'تحميل تطبيق NilePay Merchant (الإصدار v1.4.0)' : 'Download NilePay Merchant APK (Release v1.4.0)'}
             </span>
           </a>
 

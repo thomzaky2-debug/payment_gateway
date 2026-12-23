@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 import confetti from 'canvas-confetti';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -1610,16 +1611,20 @@ export function CheckoutPayPage() {
                       aria-pressed={chooseVodafone === vodafone}
                       onClick={() => { setChooseVodafone(vodafone); setSenderSaveError(null); }}
                       style={{ padding: '10px 16px', borderRadius: '12px', fontWeight: 700, cursor: 'pointer',
+                        display: 'inline-flex', alignItems: 'center', gap: '8px',
                         border: `1px solid ${chooseVodafone === vodafone ? '#2563eb' : borderCard}`,
                         background: bgCard, color: textPrimary }}>
-                      {vodafone ? (isRtl ? 'فودافون كاش' : 'Vodafone Cash') : (isRtl ? 'إنستاباي' : 'InstaPay')}
+                      <PaymentMethodLogo method={vodafone ? 'VODAFONE_CASH' : 'INSTAPAY'} size={20} showLabel isRtl={isRtl} />
                     </button>
                   ))}
                 </div>
               )}
               {checkout.paymentMethod === 'VODAFONE_CASH' || (checkout.canChoosePaymentMethod && chooseVodafone) ? (
                 <section style={{ gridColumn: '1 / -1', background: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', padding: '24px', display: 'grid', gap: '16px' }}>
-                  <h3 style={{ margin: 0, color: textPrimary }}>{isRtl ? 'الدفع عبر فودافون كاش' : 'Pay with Vodafone Cash'}</h3>
+                  <h3 style={{ margin: 0, color: textPrimary, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <PaymentMethodLogo method="VODAFONE_CASH" size={24} />
+                    <span>{isRtl ? 'الدفع عبر فودافون كاش' : 'Pay with Vodafone Cash'}</span>
+                  </h3>
                   {checkout.paymentMethod !== 'VODAFONE_CASH' ? (
                     <form onSubmit={handleSaveWallet} style={{ display: 'grid', gap: '10px' }}>
                       <label htmlFor="sending-wallet">{isRtl ? 'رقم المحفظة التي ستحوّل منها' : 'Wallet number you’ll send from'}</label>

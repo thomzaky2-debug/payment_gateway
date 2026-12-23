@@ -271,3 +271,8 @@ function verifyWebhook(rawBody, signatureHeader, timestamp, webhookSecret) {
   return crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expected));
 }
 ```
+
+
+## Payment Methods
+
+NilePay supports both **InstaPay** and **Vodafone Cash** (`INSTAPAY` and `VODAFONE_CASH`) via the same NilePay Merchant Android detector app and hosted checkout page.

@@ -51,6 +51,7 @@ export function ApiDocsPage({ inApp = false, subPath, onSubPathChange }: ApiDocs
       sessionId: "cmt_9e8a7b6c5d4e3f2a1b0c9d8e",
       amountEgp: 150.00,
       status: "CONFIRMED",
+      paymentMethod: "INSTAPAY",
       detectedRef: "REF20261010992",
       senderHandle: "customer@instapay",
       detectedAt: new Date().toISOString()

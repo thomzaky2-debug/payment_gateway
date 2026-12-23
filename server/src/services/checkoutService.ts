@@ -220,7 +220,7 @@ export async function createCheckoutSession(
     if ((vodafone || method === 'CUSTOMER_CHOICE') && !effectiveClient.vodafoneCashNumber) {
       throw new CheckoutValidationError('Vodafone Cash is unavailable for this merchant.')
     }
-    const allowPaymentChoice = purpose === 'CHECKOUT' && Boolean(effectiveClient.vodafoneCashNumber)
+    const allowPaymentChoice = purpose === 'CHECKOUT' && method !== 'INSTAPAY' && method !== 'VODAFONE_CASH' && Boolean(effectiveClient.vodafoneCashNumber)
       && (method === 'CUSTOMER_CHOICE' || (method === undefined && sender === 'pending@instapay'))
     const ttlMin = effectiveClient.checkoutTtlMin || 10
     const expiresAt = new Date(now.getTime() + ttlMin * 60 * 1000)

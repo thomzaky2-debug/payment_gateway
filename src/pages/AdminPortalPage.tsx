@@ -39,6 +39,7 @@ import { AdminPublicSettings } from './AdminPublicSettings';
 import { AdminOperations } from '../components/AdminOperations';
 import { AdminTopbar } from '../components/AdminTopbar';
 import { useTheme } from '../context/ThemeContext';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 
 interface MerchantClient {
   id: string;
@@ -47,6 +48,8 @@ interface MerchantClient {
   email: string;
   instapayHandle: string;
   instapayPaymentUrl?: string | null;
+  vodafoneCashNumber?: string | null;
+  vodafoneCashPaymentUrl?: string | null;
   whatsappNumber?: string | null;
   approvalStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
   isActive: boolean;
@@ -233,7 +236,7 @@ export function AdminPortalPage() {
   const [trialPeriodDays, setTrialPeriodDays] = useState<number | string>(14);
   const [trialMaxTransactions, setTrialMaxTransactions] = useState<number | string>(50);
   const [trialIsActive, setTrialIsActive] = useState<boolean>(true);
-  const [trialDescription, setTrialDescription] = useState<string>('14-Day introductory free trial with live InstaPay detection and 50 transactions');
+  const [trialDescription, setTrialDescription] = useState<string>('14-Day introductory free trial with live InstaPay & Vodafone Cash detection and 50 transactions');
   const [trialSaving, setTrialSaving] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -540,7 +543,7 @@ export function AdminPortalPage() {
           setTrialPeriodDays(trial.periodDays ?? 14);
           setTrialMaxTransactions(trial.maxTransactions ?? 50);
           setTrialIsActive(trial.isActive ?? true);
-          setTrialDescription(trial.description ?? '14-Day introductory free trial with live InstaPay detection and 50 transactions');
+          setTrialDescription(trial.description ?? '14-Day introductory free trial with live InstaPay & Vodafone Cash detection and 50 transactions');
         }
       }
       if (bundlesRes.status === 'fulfilled' && bundlesRes.value?.ok) {
@@ -938,14 +941,14 @@ export function AdminPortalPage() {
     setTrialPeriodDays(val);
     const d = Number(val) || 14;
     const tx = Number(trialMaxTransactions) || 50;
-    setTrialDescription(`${d}-Day introductory free trial with live InstaPay detection and ${tx} transactions`);
+    setTrialDescription(`${d}-Day introductory free trial with live InstaPay & Vodafone Cash detection and ${tx} transactions`);
   };
 
   const handleTrialMaxTxChange = (val: number | string) => {
     setTrialMaxTransactions(val);
     const d = Number(trialPeriodDays) || 14;
     const tx = Number(val) || 50;
-    setTrialDescription(`${d}-Day introductory free trial with live InstaPay detection and ${tx} transactions`);
+    setTrialDescription(`${d}-Day introductory free trial with live InstaPay & Vodafone Cash detection and ${tx} transactions`);
   };
 
   const handleSaveTrialPlan = async (e?: React.FormEvent) => {
@@ -983,7 +986,8 @@ export function AdminPortalPage() {
       !q ||
       m.businessName.toLowerCase().includes(q) ||
       m.email.toLowerCase().includes(q) ||
-      m.instapayHandle.toLowerCase().includes(q);
+      m.instapayHandle.toLowerCase().includes(q) ||
+      (m.vodafoneCashNumber || '').toLowerCase().includes(q);
     return matchesFilter && matchesSearch;
   });
 
@@ -1647,7 +1651,25 @@ export function AdminPortalPage() {
                 ].map((item) => <div key={item.label} style={{ padding: '12px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>{item.label}</div><div style={{ color: item.color, marginTop: '6px', fontSize: '13px', fontWeight: 800 }}>{item.value}</div></div>)}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
                   <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Contact</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>{selectedMerchant.email}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '12px' }}>{selectedMerchant.whatsappNumber || 'No phone number'}</div></div>
-                  <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Payment setup</div><div style={{ color: '#38bdf8', marginTop: '7px', fontFamily: 'monospace', fontSize: '12px', wordBreak: 'break-word' }}>{selectedMerchant.instapayHandle}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px', wordBreak: 'break-word' }}>{selectedMerchant.instapayPaymentUrl || 'No payment link configured'}</div></div>
+                  <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}>
+                    <div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Payment setup</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', marginTop: '7px', fontFamily: 'monospace', fontSize: '12px', wordBreak: 'break-word' }}>
+                      <PaymentMethodLogo method="INSTAPAY" size={14} />
+                      <span>{selectedMerchant.instapayHandle}</span>
+                    </div>
+                    <div style={{ color: textSecondary, marginTop: '3px', fontSize: '11px', wordBreak: 'break-word' }}>{selectedMerchant.instapayPaymentUrl || 'No InstaPay link configured'}</div>
+                    {selectedMerchant.vodafoneCashNumber && (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f87171', marginTop: '8px', fontFamily: 'monospace', fontSize: '12px', wordBreak: 'break-word' }}>
+                          <PaymentMethodLogo method="VODAFONE_CASH" size={14} />
+                          <span>{selectedMerchant.vodafoneCashNumber}</span>
+                        </div>
+                        {selectedMerchant.vodafoneCashPaymentUrl && (
+                          <div style={{ color: textSecondary, marginTop: '3px', fontSize: '11px', wordBreak: 'break-word' }}>{selectedMerchant.vodafoneCashPaymentUrl}</div>
+                        )}
+                      </>
+                    )}
+                  </div>
                   <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Integration</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>Webhook: {selectedMerchant.webhookUrl ? 'Configured' : 'Not configured'}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px' }}>{merchantOverview ? `${merchantOverview.webhookSuccess} / ${merchantOverview.webhookTotal} deliveries succeeded` : 'Delivery data loading…'}</div></div>
                   <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Payment monitoring</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>{merchantOverview ? `${merchantOverview.totalTransactions} transactions · ${merchantOverview.transactionsByStatus.CONFIRMED || 0} confirmed` : 'Loading activity…'}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px' }}>{merchantOverview ? `${merchantOverview.confirmedVolumeEgp.toFixed(2)} EGP confirmed volume` : ''}</div></div>
                 </div>
@@ -1746,7 +1768,7 @@ export function AdminPortalPage() {
                       }}
                     >
                       <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>Merchant</th>
-                      <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>InstaPay Payment Details</th>
+                      <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>Payment Details</th>
                       <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>Status</th>
                       <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>Detectors</th>
                       <th style={{ textAlign: 'left', padding: '14px 20px', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase' }}>Txs / Quota</th>
@@ -1777,8 +1799,9 @@ export function AdminPortalPage() {
                           </td>
 
                           <td style={{ padding: '14px 20px' }}>
-                            <div style={{ fontFamily: 'monospace', fontSize: '13px', color: '#38bdf8' }}>
-                              {m.instapayHandle}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'monospace', fontSize: '13px', color: '#38bdf8' }}>
+                              <PaymentMethodLogo method="INSTAPAY" size={14} />
+                              <span>{m.instapayHandle}</span>
                             </div>
                             {m.instapayPaymentUrl && (
                               <div
@@ -1792,6 +1815,12 @@ export function AdminPortalPage() {
                                 }}
                               >
                                 {m.instapayPaymentUrl}
+                              </div>
+                            )}
+                            {m.vodafoneCashNumber && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'monospace', fontSize: '12px', color: '#f87171', marginTop: '4px' }}>
+                                <PaymentMethodLogo method="VODAFONE_CASH" size={14} />
+                                <span>{m.vodafoneCashNumber}</span>
                               </div>
                             )}
                           </td>
@@ -2038,6 +2067,9 @@ export function AdminPortalPage() {
                         </td>
                         <td style={{ padding: '14px 20px', fontSize: '13px', color: '#94a3b8' }}>
                           {tx.senderHandle}
+                          <div style={{ marginTop: '4px' }}>
+                            <PaymentMethodLogo method={tx.paymentMethod} size={13} showLabel asPill />
+                          </div>
                         </td>
                         <td style={{ padding: '14px 20px' }}>
                           <span

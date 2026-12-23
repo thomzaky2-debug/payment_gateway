@@ -17,7 +17,7 @@ transactionRouter.get('/', requireMerchant, async (req: Request, res: Response) 
     const client = (req as unknown as { client: any }).client
     await expirePendingTransactions(client.id)
     res.setHeader('Cache-Control', 'no-store')
-    const { status, search, limit = '50', page = '1' } = req.query
+    const { status, search, method, limit = '50', page = '1' } = req.query
 
     const take = Math.min(100, Math.max(1, Number(limit)))
     const skip = (Math.max(1, Number(page)) - 1) * take
@@ -26,9 +26,13 @@ transactionRouter.get('/', requireMerchant, async (req: Request, res: Response) 
     if (status && typeof status === 'string' && status !== 'all') {
       where.status = status.toUpperCase()
     }
+    if (method === 'INSTAPAY' || method === 'VODAFONE_CASH') {
+      where.paymentMethod = method
+    }
     if (search && typeof search === 'string') {
       where.OR = [
         { senderHandle: { contains: search, mode: 'insensitive' } },
+        { recipientHandle: { contains: search, mode: 'insensitive' } },
         { sessionId: { contains: search, mode: 'insensitive' } },
         { detectedRef: { contains: search, mode: 'insensitive' } },
       ]

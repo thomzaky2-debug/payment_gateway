@@ -17,6 +17,7 @@ export interface PrintableReceiptData {
   amountEgp: number;
   currency?: string;
   status: string;
+  paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH' | string | null;
   senderHandle?: string | null;
   recipientHandle?: string | null;
   detectedRef?: string | null;
@@ -385,12 +386,35 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
             ${data.amountEgp.toFixed(2)} <span>EGP</span>
           </div>
           <p class="subtitle">
-            ${escapeHtml(data.subtitle || data.note || (isRtl ? 'طلب فوري عبر إنستاباي' : 'Direct InstaPay Order'))}
+            ${escapeHtml(
+              data.subtitle ||
+                data.note ||
+                (data.paymentMethod === 'VODAFONE_CASH'
+                  ? isRtl
+                    ? 'طلب فوري عبر فودافون كاش'
+                    : 'Direct Vodafone Cash Order'
+                  : isRtl
+                  ? 'طلب فوري عبر إنستاباي'
+                  : 'Direct InstaPay Order')
+            )}
           </p>
         </div>
 
         <!-- Details Card -->
         <div class="details-box">
+          <div class="detail-row">
+            <span class="label">${isRtl ? 'طريقة الدفع:' : 'Payment Method:'}</span>
+            <span class="val-text">${escapeHtml(
+              data.paymentMethod === 'VODAFONE_CASH'
+                ? isRtl
+                  ? 'فودافون كاش'
+                  : 'Vodafone Cash'
+                : isRtl
+                ? 'إنستاباي'
+                : 'InstaPay'
+            )}</span>
+          </div>
+
           <div class="detail-row">
             <span class="label">${isRtl ? 'معرف الجلسة:' : 'Session ID:'}</span>
             <span class="val-blue">${escapeHtml(data.sessionId)}</span>
@@ -400,7 +424,15 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
             data.detectedRef
               ? `
             <div class="detail-row">
-              <span class="label">${isRtl ? 'رقم الإشعار المرجعي:' : 'InstaPay Ref ID:'}</span>
+              <span class="label">${
+                data.paymentMethod === 'VODAFONE_CASH'
+                  ? isRtl
+                    ? 'رقم عملية فودافون كاش:'
+                    : 'Vodafone Cash Ref ID:'
+                  : isRtl
+                  ? 'رقم الإشعار المرجعي:'
+                  : 'InstaPay Ref ID:'
+              }</span>
               <span class="val-green">${escapeHtml(data.detectedRef)}</span>
             </div>
           `
@@ -408,13 +440,31 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
           }
 
           <div class="detail-row">
-            <span class="label">${isRtl ? 'حساب العميل الراسل:' : 'Sender InstaPay Handle:'}</span>
+            <span class="label">${
+              data.paymentMethod === 'VODAFONE_CASH'
+                ? isRtl
+                  ? 'محفظة فودافون كاش للعميل:'
+                  : 'Sender Vodafone Cash Wallet:'
+                : isRtl
+                ? 'حساب العميل الراسل:'
+                : 'Sender InstaPay Handle:'
+            }</span>
             <span class="val-mono">${escapeHtml(data.senderHandle || '—')}</span>
           </div>
 
           <div class="detail-row">
-            <span class="label">${isRtl ? 'حساب المتجر المستلم:' : 'Merchant Recipient IPA:'}</span>
-            <span class="val-mono">${escapeHtml(data.recipientHandle || 'platform@instapay')}</span>
+            <span class="label">${
+              data.paymentMethod === 'VODAFONE_CASH'
+                ? isRtl
+                  ? 'محفظة المتجر المستلمة:'
+                  : 'Merchant Receiving Wallet:'
+                : isRtl
+                ? 'حساب المتجر المستلم:'
+                : 'Merchant Recipient IPA:'
+            }</span>
+            <span class="val-mono">${escapeHtml(
+              data.recipientHandle || (data.paymentMethod === 'VODAFONE_CASH' ? '—' : 'platform@instapay')
+            )}</span>
           </div>
 
           <div class="detail-row">

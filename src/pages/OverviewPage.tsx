@@ -31,6 +31,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { saveReceiptAsPdf } from '../utils/receiptPdf';
 import { extractCheckoutItems } from './CheckoutPayPage';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 
 interface OverviewPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -950,9 +951,10 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                       <span style={{ fontSize: '11.5px', color: isDark ? '#94a3b8' : '#64748b' }}>
                         <span style={{ opacity: 0.8 }}>{isRtl ? 'من: ' : 'From: '}</span>
                         <strong style={{ color: isDark ? '#cbd5e1' : '#475569' }}>
-                          {tx.senderHandle || 'customer@instapay'}
+                          {tx.senderHandle || '—'}
                         </strong>
                       </span>
+                      <PaymentMethodLogo method={tx.paymentMethod} size={14} showLabel asPill isRtl={isRtl} />
                     </div>
 
                     {/* Row 3: Timestamp + Status Pill + Receipt Button */}
@@ -1197,7 +1199,11 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
 
               {selectedTx.detectedRef && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: isDark ? '1px solid #1e293b' : '1px solid #f1f5f9' }}>
-                  <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'رقم الإشعار المرجعي:' : 'InstaPay Ref ID:'}</span>
+                  <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>
+                    {selectedTx.paymentMethod === 'VODAFONE_CASH'
+                      ? (isRtl ? 'رقم عملية فودافون كاش:' : 'Vodafone Cash Ref ID:')
+                      : (isRtl ? 'رقم الإشعار المرجعي:' : 'InstaPay Ref ID:')}
+                  </span>
                   <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981' }}>
                     {selectedTx.detectedRef}
                   </span>
@@ -1205,16 +1211,24 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
               )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: isDark ? '1px solid #1e293b' : '1px solid #f1f5f9' }}>
-                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'حساب العميل الراسل:' : 'Sender InstaPay Handle:'}</span>
+                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>
+                  {selectedTx.paymentMethod === 'VODAFONE_CASH'
+                    ? (isRtl ? 'محفظة فودافون كاش للعميل:' : 'Sender Vodafone Cash Wallet:')
+                    : (isRtl ? 'حساب العميل الراسل:' : 'Sender InstaPay Handle:')}
+                </span>
                 <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
                   {selectedTx.senderHandle || '—'}
                 </span>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: isDark ? '1px solid #1e293b' : '1px solid #f1f5f9' }}>
-                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'حساب المتجر المستلم:' : 'Merchant Recipient IPA:'}</span>
+                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>
+                  {selectedTx.paymentMethod === 'VODAFONE_CASH'
+                    ? (isRtl ? 'محفظة المتجر المستلمة:' : 'Merchant Receiving Wallet:')
+                    : (isRtl ? 'حساب المتجر المستلم:' : 'Merchant Recipient IPA:')}
+                </span>
                 <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                  {selectedTx.recipientHandle || settings?.instapayHandle || '—'}
+                  {selectedTx.recipientHandle || (selectedTx.paymentMethod === 'VODAFONE_CASH' ? settings?.vodafoneCashNumber : settings?.instapayHandle) || '—'}
                 </span>
               </div>
 
@@ -1455,8 +1469,9 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                     sessionId: selectedTx.sessionId,
                     amountEgp: selectedTx.amountEgp,
                     status: selectedTx.status,
+                    paymentMethod: selectedTx.paymentMethod,
                     senderHandle: selectedTx.senderHandle,
-                    recipientHandle: selectedTx.recipientHandle || settings?.instapayHandle,
+                    recipientHandle: selectedTx.recipientHandle || (selectedTx.paymentMethod === 'VODAFONE_CASH' ? settings?.vodafoneCashNumber : settings?.instapayHandle),
                     detectedRef: selectedTx.detectedRef,
                     detectedAt: selectedTx.detectedAt,
                     createdAt: selectedTx.createdAt,

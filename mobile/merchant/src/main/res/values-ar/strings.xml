@@ -11,7 +11,7 @@
     <string name="settings_title">الإعدادات</string>
     <string name="action_profile">ملف التاجر</string>
     <string name="overview_greeting">مدفوعاتك في نظرة واحدة</string>
-    <string name="overview_subtitle">تابع تحويلات إنستاباي الواردة وحالة الكاشف.</string>
+    <string name="overview_subtitle">تابع تحويلات إنستاباي وفودافون كاش الواردة وحالة الكاشف.</string>
     <string name="detector_off">الكشف متوقف</string>
     <string name="detector_off_detail">فعّل الوصول إلى الإشعارات لبدء اكتشاف المدفوعات الواردة.</string>
     <string name="review_detector_setup">مراجعة إعداد الكاشف</string>

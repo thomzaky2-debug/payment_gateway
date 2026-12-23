@@ -10,6 +10,7 @@ import { apiOrigin, apiUrl, settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { DocumentationSection } from '../components/DocumentationSection';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 
 interface DevelopersPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -27,6 +28,7 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
   const [refreshing, setRefreshing] = useState(false);
 
   // Simulator state
+  const [testPaymentMethod, setTestPaymentMethod] = useState<'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
   const [testAmount, setTestAmount] = useState('150.00');
   const [testSender, setTestSender] = useState('customer@instapay');
   const [testNote, setTestNote] = useState('Order #4092');
@@ -214,7 +216,10 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
 
     const payload: any = {
       amountEgp: numAmount,
-      senderHandle: testSender,
+      paymentMethod: testPaymentMethod,
+      ...(testPaymentMethod === 'VODAFONE_CASH'
+        ? { senderPhone: testSender }
+        : { senderHandle: testSender }),
       note: testNote,
       productCategory: testCategory.trim() || undefined,
       items: useProductOrder && testItems.length > 0 ? testItems : undefined,
@@ -672,10 +677,61 @@ curl -X POST ${developerApiOrigin}/api/v1/checkout/create \\
                 />
               </div>
 
+              {/* Payment Method */}
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  {isRtl ? 'طريقة الدفع' : 'Payment Method'}
+                </label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {(['INSTAPAY', 'VODAFONE_CASH'] as const).map((method) => {
+                    const active = testPaymentMethod === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => {
+                          setTestPaymentMethod(method);
+                          setTestSender(method === 'VODAFONE_CASH' ? '01062090731' : 'customer@instapay');
+                        }}
+                        style={{
+                          flex: 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          padding: '9px 12px',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          borderRadius: '10px',
+                          cursor: 'pointer',
+                          border: active
+                            ? '1px solid #38bdf8'
+                            : isDark
+                            ? '1px solid #334155'
+                            : '1px solid #cbd5e1',
+                          backgroundColor: active
+                            ? isDark
+                              ? 'rgba(56, 189, 248, 0.14)'
+                              : '#eff6ff'
+                            : isDark
+                            ? '#0f172a'
+                            : '#ffffff',
+                          color: textPrimary,
+                        }}
+                      >
+                        <PaymentMethodLogo method={method} size={18} showLabel isRtl={isRtl} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Sender */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  {isRtl ? 'معرّف إنستاباي للمرسل' : 'Sender InstaPay Handle'}
+                  {testPaymentMethod === 'VODAFONE_CASH'
+                    ? (isRtl ? 'رقم محفظة فودافون كاش للمرسل' : 'Sender Vodafone Cash Wallet')
+                    : (isRtl ? 'معرّف إنستاباي للمرسل' : 'Sender InstaPay Handle')}
                 </label>
                 <input
                   type="text"

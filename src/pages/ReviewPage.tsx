@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import {
   CheckCircle2,
   XCircle,
@@ -2172,6 +2173,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                             ? (isRtl ? 'تحويل فودافون كاش غير مطابق' : 'UNMATCHED VODAFONE CASH')
                             : 'ORPHAN TRANSFER'}</span>
                         </span>
+                        <PaymentMethodLogo method={item.paymentMethod} size={14} showLabel asPill isRtl={isRtl} />
                         <span style={{ fontSize: '11px', fontWeight: 700, color: isDark ? '#64748b' : '#94a3b8', fontFamily: 'monospace' }}>
                           #{index + 1}
                         </span>

@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { settingsApi, notificationsApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import { useTheme } from '../context/ThemeContext';
 import './SettingsPage.css';
 
@@ -962,163 +963,6 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                 </div>
 
                 {/* Card 2: Live Customer Checkout & Portal Preview */}
-                <div style={{ ...card({ padding: '24px' }), display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '18px' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
-                      <div style={{
-                        width: '40px', height: '40px', borderRadius: '11px',
-                        background: 'linear-gradient(135deg, #0284c7, #38bdf8)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 4px 12px rgba(2,132,199,0.3)',
-                      }}>
-                        <Sparkles size={20} color="white" />
-                      </div>
-                      <div>
-                        <h3 style={{ fontSize: '16px', fontWeight: 700, color: textPrimary, margin: 0 }}>
-                          {isRtl ? 'معاينة الهوية المباشرة' : 'Live Brand Experience Preview'}
-                        </h3>
-                        <p style={{ fontSize: '12px', color: textSecondary, margin: '2px 0 0 0' }}>
-                          {isRtl ? 'كيف تظهر هوية متجرك للعملاء في صفحة الدفع' : 'Real-time preview of how customers see your store at checkout'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Simulated Hosted Checkout Card */}
-                    <div style={{
-                      ...subcard({ padding: '18px' }),
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '14px',
-                      background: isDark
-                        ? 'linear-gradient(180deg, rgba(15, 23, 42, 0.75) 0%, rgba(15, 23, 42, 0.45) 100%)'
-                        : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
-                    }}>
-                      {/* Mock Browser / Checkout Top Bar */}
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        paddingBottom: '12px',
-                        borderBottom: `1px solid ${borderColor}`,
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#ef4444', opacity: 0.75 }} />
-                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#f59e0b', opacity: 0.75 }} />
-                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10b981', opacity: 0.75 }} />
-                          <span style={{
-                            fontSize: '10.5px',
-                            color: textSecondary,
-                            fontFamily: "'JetBrains Mono', monospace",
-                            [isRtl ? 'marginRight' : 'marginLeft']: '6px',
-                          }}>
-                            {window.location.host}
-                          </span>
-                        </div>
-                        <span style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7',
-                          color: '#10b981',
-                        }}>
-                          {isRtl ? 'معاينة التصميم' : 'BRAND PREVIEW'}
-                        </span>
-                      </div>
-
-                      {/* Store Header inside Checkout */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                          <div style={{
-                            width: '48px',
-                            height: '48px',
-                            borderRadius: '50%',
-                            overflow: 'hidden',
-                            flexShrink: 0,
-                            background: 'linear-gradient(135deg, #2563eb, #06b6d4)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'white',
-                            fontWeight: 800,
-                            fontSize: '18px',
-                            boxShadow: '0 4px 12px rgba(37,99,235,0.25)',
-                          }}>
-                            {profileImageData ? (
-                              <img src={profileImageData} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            ) : (
-                              businessName?.[0]?.toUpperCase() || <Store size={20} />
-                            )}
-                          </div>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <strong style={{ fontSize: '15px', color: textPrimary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {businessName.trim() || (isRtl ? 'اسم المتجر التجاري' : 'Your Business Name')}
-                              </strong>
-                              <ShieldCheck size={15} color="#10b981" style={{ flexShrink: 0 }} />
-                            </div>
-                            <span style={{ fontSize: '11.5px', color: textSecondary }}>
-                              {isRtl ? 'بوابة الدفع الموثقة عبر نايل باي' : 'Verified NilePay Merchant Checkout'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div style={{ textAlign: isRtl ? 'left' : 'right' }}>
-                          <div style={{ fontSize: '10.5px', color: textSecondary }}>
-                            {isRtl ? 'نموذج فاتورة' : 'Sample Invoice'}
-                          </div>
-                          <div style={{ fontSize: '14px', fontWeight: 800, color: textPrimary, fontFamily: "'JetBrains Mono', monospace" }}>
-                            1,250.00 EGP
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Brand Readiness Status */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                    gap: '10px',
-                  }}>
-                    {[
-                      {
-                        done: Boolean(businessName.trim()),
-                        labelEn: 'Display Name',
-                        labelAr: 'الاسم التجاري',
-                        valueEn: businessName.trim() ? 'Configured & Ready' : 'Not set yet',
-                        valueAr: businessName.trim() ? 'مكتمل وجاهز' : 'غير محدد بعد',
-                      },
-                      {
-                        done: Boolean(profileImageData),
-                        labelEn: 'Store Avatar',
-                        labelAr: 'شعار المتجر',
-                        valueEn: profileImageData ? 'Custom logo uploaded' : 'Using initials badge',
-                        valueAr: profileImageData ? 'تم رفع شعار مخصص' : 'يستخدم الحرف الافتراضي',
-                      },
-                    ].map((item, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#f8fafc',
-                          border: `1px solid ${borderColor}`,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                          <CheckCircle2 size={14} color={item.done ? '#10b981' : '#3b82f6'} />
-                          <span style={{ fontSize: '11.5px', fontWeight: 700, color: textPrimary }}>
-                            {isRtl ? item.labelAr : item.labelEn}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '11px', color: textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {isRtl ? item.valueAr : item.valueEn}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
               </div>
             </div>
           )}
@@ -1151,9 +995,23 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ ...subcard({ padding: '14px 16px' }), display: 'grid', gap: '8px' }}>
+                  {/* Vodafone Cash Configuration */}
+                  <div style={{ ...subcard({ padding: '14px 16px' }), display: 'grid', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <PaymentMethodLogo method="VODAFONE_CASH" size={20} showLabel isRtl={isRtl} />
+                      <span style={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        backgroundColor: vodafoneCashNumber.trim() ? 'rgba(16,185,129,0.15)' : 'rgba(100,116,139,0.15)',
+                        color: vodafoneCashNumber.trim() ? '#10b981' : textSecondary,
+                      }}>
+                        {vodafoneCashNumber.trim() ? (isRtl ? 'مُفعّل' : 'Enabled') : (isRtl ? 'غير مُفعّل' : 'Disabled')}
+                      </span>
+                    </div>
                     <label htmlFor="vodafone-wallet" style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary }}>
-                      {isRtl ? 'محفظة فودافون كاش للاستلام' : 'Vodafone Cash receiving wallet'}
+                      {isRtl ? 'رقم محفظة فودافون كاش للاستلام' : 'Vodafone Cash Receiving Wallet'}
                     </label>
                     <input id="vodafone-wallet" type="tel" dir="ltr" value={vodafoneCashNumber}
                       placeholder="01XXXXXXXXX" maxLength={32} style={inputStyle}
@@ -1161,32 +1019,36 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     <small style={{ color: textSecondary }}>
                       {isRtl ? 'احفظ رقم المحفظة لتفعيل فودافون كاش أو اتركه فارغاً لتعطيله.' : 'Save a wallet number to enable Vodafone Cash. Clear it to disable the method.'}
                     </small>
-                    {vodafoneCashNumber.trim() && <>
-                      <label htmlFor="vodafone-payment-link" style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary }}>
-                        {isRtl ? 'رابط التحويل من أنا فودافون (اختياري)' : 'Ana Vodafone transfer link (optional)'}
-                      </label>
-                      <input id="vodafone-payment-link" type="url" dir="ltr" value={vodafoneCashPaymentUrl}
-                        placeholder="http://vf.eg/vfcash?id=mt&qrId=EXAMPLE" maxLength={512} style={inputStyle}
-                        onChange={e => setVodafoneCashPaymentUrl(e.target.value)} />
-                      <small style={{ color: textSecondary }}>
-                        {isRtl ? 'الصق رابط التحويل الخاص برقم المحفظة أعلاه من تطبيق أنا فودافون.' : 'Paste the Ana Vodafone transfer link for the wallet number above.'}
-                      </small>
-                      <label htmlFor="vodafone-detector" style={{ fontSize: '12.5px', color: textPrimary }}>
-                        {isRtl ? 'الجهاز الذي يستقبل رسائل هذه المحفظة' : 'Detector that receives this wallet’s SMS'}
-                      </label>
-                      <select id="vodafone-detector" style={inputStyle} value={vodafoneCashDeviceId} onChange={e => setVodafoneCashDeviceId(e.target.value)}>
-                        <option value="">{isRtl ? 'اختياري للرسائل التي تعرض رقم الاستلام' : 'Optional for receipts that show the receiving wallet'}</option>
-                        {walletDetectors.filter(d => !d.revokedAt).map(d => (
-                          <option key={d.deviceId} value={d.deviceId}>{d.name || d.deviceId}</option>
-                        ))}
-                      </select>
-                    </>}
+
+                    <label htmlFor="vodafone-payment-link" style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary }}>
+                      {isRtl ? 'رابط التحويل من أنا فودافون (اختياري)' : 'Ana Vodafone Transfer Link (Optional)'}
+                    </label>
+                    <input id="vodafone-payment-link" type="url" dir="ltr" value={vodafoneCashPaymentUrl}
+                      placeholder="http://vf.eg/vfcash?id=mt&qrId=EXAMPLE" maxLength={512} style={inputStyle}
+                      onChange={e => setVodafoneCashPaymentUrl(e.target.value)} />
+                    <small style={{ color: textSecondary }}>
+                      {isRtl ? 'الصق رابط التحويل الخاص برقم المحفظة أعلاه من تطبيق أنا فودافون.' : 'Paste the Ana Vodafone transfer link for the wallet number above.'}
+                    </small>
+
+                    {vodafoneCashNumber.trim() && (
+                      <>
+                        <label htmlFor="vodafone-detector" style={{ fontSize: '12.5px', color: textPrimary }}>
+                          {isRtl ? 'الجهاز الذي يستقبل رسائل هذه المحفظة' : 'Detector that receives this wallet’s SMS'}
+                        </label>
+                        <select id="vodafone-detector" style={inputStyle} value={vodafoneCashDeviceId} onChange={e => setVodafoneCashDeviceId(e.target.value)}>
+                          <option value="">{isRtl ? 'اختياري للرسائل التي تعرض رقم الاستلام' : 'Optional for receipts that show the receiving wallet'}</option>
+                          {walletDetectors.filter(d => !d.revokedAt).map(d => (
+                            <option key={d.deviceId} value={d.deviceId}>{d.name || d.deviceId}</option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                   </div>
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <label style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary, margin: 0 }}>
-                        {isRtl ? 'رابط الدفع' : 'Payment Link'}
-                      </label>
+
+                  {/* InstaPay Configuration */}
+                  <div style={{ ...subcard({ padding: '14px 16px' }), display: 'grid', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                      <PaymentMethodLogo method="INSTAPAY" size={20} showLabel isRtl={isRtl} />
                       <span style={{
                         fontSize: '10px',
                         fontWeight: 700,
@@ -1199,6 +1061,9 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         ⚡ {isRtl ? 'يستخرج الـ IPA تلقائياً' : 'Auto-derives IPA'}
                       </span>
                     </div>
+                    <label style={{ fontSize: '12.5px', fontWeight: 600, color: textPrimary, margin: 0 }}>
+                      {isRtl ? 'رابط الدفع (إنستاباي)' : 'InstaPay Payment Link'}
+                    </label>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                       <input
                         type="url"

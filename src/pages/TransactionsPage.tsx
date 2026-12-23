@@ -23,6 +23,7 @@ import { isAuthenticationFailure, retryTransientRead, transactionsApi } from '..
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { saveReceiptAsPdf } from '../utils/receiptPdf';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import { extractCheckoutItems } from './CheckoutPayPage';
 
 interface TransactionsPageProps {
@@ -136,6 +137,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
   const [, setTick] = useState(0);
   const [filter, setFilter] = useState(() => parseFilterFromSubPath(subPath));
   const [searchTerm, setSearchTerm] = useState('');
+  const [methodFilter, setMethodFilter] = useState<'ALL' | 'INSTAPAY' | 'VODAFONE_CASH'>('ALL');
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
   const [copiedSessionId, setCopiedSessionId] = useState(false);
 
@@ -174,6 +176,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
       const data = await retryTransientRead(() => transactionsApi.list({
         status: filter === 'ALL' ? undefined : filter,
         search: searchTerm.trim() || undefined,
+        method: methodFilter === 'ALL' ? undefined : methodFilter,
       }));
       if (data.ok && data.transactions) {
         setTransactions(data.transactions);
@@ -195,7 +198,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
   useEffect(() => {
     fetchTransactions();
-  }, [filter]);
+  }, [filter, methodFilter]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -587,6 +590,23 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
         {/* Search Input */}
         <form onSubmit={handleSearch} className="transactions-search-form" style={{ display: 'flex', gap: '8px' }}>
+          <select
+            aria-label={isRtl ? 'طريقة الدفع' : 'Payment method'}
+            value={methodFilter}
+            onChange={(e) => setMethodFilter(e.target.value as 'ALL' | 'INSTAPAY' | 'VODAFONE_CASH')}
+            style={{
+              padding: '8px 10px',
+              fontSize: '13px',
+              borderRadius: '10px',
+              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+              backgroundColor: isDark ? '#0f172a' : '#ffffff',
+              color: isDark ? '#e2e8f0' : '#0f172a',
+            }}
+          >
+            <option value="ALL">{isRtl ? 'كل الطرق' : 'All methods'}</option>
+            <option value="INSTAPAY">{isRtl ? 'إنستاباي' : 'InstaPay'}</option>
+            <option value="VODAFONE_CASH">{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</option>
+          </select>
           <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
             <Search
               size={15}
@@ -601,7 +621,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
             />
             <input
               type="text"
-              placeholder={isRtl ? 'ابحث بالجلسة أو الحساب...' : 'Search session or handle...'}
+              placeholder={isRtl ? 'ابحث بالجلسة أو الحساب...' : 'Search session, handle, wallet or ref...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="transactions-search-input"
@@ -733,6 +753,24 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                     }}
                   >
                     {isRtl ? 'المبلغ' : 'Amount'}
+                  </th>
+                  <th
+                    style={{
+                      position: 'sticky',
+                      top: 0,
+                      zIndex: 20,
+                      backgroundColor: isDark ? '#162033' : '#f8fafc',
+                      boxShadow: isDark
+                        ? 'inset 0 -1px 0 #1e293b, 0 1px 3px rgba(0,0,0,0.3)'
+                        : 'inset 0 -1px 0 #e2e8f0, 0 1px 2px rgba(0,0,0,0.04)',
+                      padding: '12px 10px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: isDark ? '#94a3b8' : '#64748b',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {isRtl ? 'طريقة الدفع' : 'Method'}
                   </th>
                   <th
                     style={{
@@ -916,6 +954,12 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                         </td>
 
                         {/* Sender */}
+                        {/* Payment Method */}
+                        <td style={{ padding: '10px 10px', whiteSpace: 'nowrap' }}>
+                          <PaymentMethodLogo method={tx.paymentMethod} size={16} showLabel asPill isRtl={isRtl} />
+                        </td>
+
+                        {/* Sender */}
                         <td
                           style={{
                             padding: '10px 10px',
@@ -930,9 +974,6 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                           title={tx.senderHandle || ''}
                         >
                           {tx.senderHandle || '—'}
-                          {tx.paymentMethod === 'VODAFONE_CASH' && (
-                            <div style={{ fontSize: '10px', fontWeight: 600 }}>{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</div>
-                          )}
                         </td>
 
                         {/* Status */}
