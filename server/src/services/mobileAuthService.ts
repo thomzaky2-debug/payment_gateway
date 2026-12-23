@@ -7,9 +7,9 @@ import {
 } from './authService.js'
 
 export const DETECTOR_ACCESS_TOKEN_TTL_MS = 30 * 60 * 1000 // 30 minutes
-export const DETECTOR_REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
+export const DETECTOR_REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000 // 90 days
 export const ADMIN_ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000 // 15 minutes
-export const ADMIN_SESSION_MAX_LIFETIME_MS = 12 * 60 * 60 * 1000 // 12 hours hard limit
+export const ADMIN_SESSION_MAX_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000 // 30 days hard limit
 
 export interface CreateMobileSessionParams {
   kind: 'MERCHANT' | 'OWNER'

@@ -11,8 +11,8 @@ import type { Client } from '@prisma/client'
 
 export const MERCHANT_SESSION_COOKIE_NAME = 'instapay_merchant_session'
 export const OWNER_SESSION_COOKIE_NAME = 'instapay_owner_session'
-export const MERCHANT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const OWNER_SESSION_TTL_MS = 12 * 60 * 60 * 1000
+export const MERCHANT_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000
+export const OWNER_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 const MERCHANT_SESSION_PREFIX = 'ims_'
 const OWNER_SESSION_PREFIX = 'ios_'

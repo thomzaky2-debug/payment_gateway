@@ -796,7 +796,7 @@ test('account deletion anonymizes merchant PII, cancels webhooks, and preserves 
 test('admin mobile sessions reject refresh when exceeding 12 hour maximum lifetime', async (t) => {
   const sessions = new Map<string, any>()
   const familyId = 'admin_fam_123'
-  const rootCreatedAt = new Date(Date.now() - 13 * 60 * 60 * 1000) // 13 hours ago (exceeds 12h)
+  const rootCreatedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) // 31 days ago (exceeds 30d)
 
   const rootSession = {
     id: 'admin_sess_root',
