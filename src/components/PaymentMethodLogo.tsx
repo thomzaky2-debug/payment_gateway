@@ -61,7 +61,9 @@ export const PaymentMethodLogo: React.FC<PaymentMethodLogoProps> = ({
           width: `${size}px`,
           height: `${size}px`,
           objectFit: 'contain',
-          borderRadius: '4px',
+          backgroundColor: '#ffffff',
+          padding: '2px',
+          borderRadius: '6px',
           flexShrink: 0,
         }}
       />

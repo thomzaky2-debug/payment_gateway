@@ -1620,47 +1620,113 @@ export function CheckoutPayPage() {
                 </div>
               )}
               {checkout.paymentMethod === 'VODAFONE_CASH' || (checkout.canChoosePaymentMethod && chooseVodafone) ? (
-                <section style={{ gridColumn: '1 / -1', background: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', padding: '24px', display: 'grid', gap: '16px' }}>
-                  <h3 style={{ margin: 0, color: textPrimary, display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <PaymentMethodLogo method="VODAFONE_CASH" size={24} />
-                    <span>{isRtl ? 'الدفع عبر فودافون كاش' : 'Pay with Vodafone Cash'}</span>
-                  </h3>
+                <section style={{
+                  gridColumn: '1 / -1',
+                  background: bgCard,
+                  border: `1px solid ${borderCard}`,
+                  borderRadius: '20px',
+                  padding: '24px',
+                  display: 'grid',
+                  gap: '18px',
+                  boxShadow: isDark ? '0 10px 25px rgba(0,0,0,0.4)' : '0 10px 20px rgba(0,0,0,0.04)',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                    <div style={{
+                      width: '56px',
+                      height: '56px',
+                      borderRadius: '14px',
+                      backgroundColor: '#ffffff',
+                      border: '1px solid rgba(230, 0, 0, 0.28)',
+                      boxShadow: '0 6px 16px rgba(230, 0, 0, 0.16)',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '4px',
+                      flexShrink: 0,
+                    }}>
+                      <PaymentMethodLogo method="VODAFONE_CASH" size={48} />
+                    </div>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: textPrimary }}>
+                        {isRtl ? 'الدفع عبر فودافون كاش' : 'Pay with Vodafone Cash'}
+                      </h3>
+                      <p style={{ margin: '3px 0 0 0', fontSize: '13px', color: textSecondary }}>
+                        {isRtl
+                          ? 'حوّل المبلغ المحدد من محفظة فودافون كاش الخاصة بك'
+                          : 'Transfer the exact amount from your Vodafone Cash wallet'}
+                      </p>
+                    </div>
+                  </div>
                   {checkout.paymentMethod !== 'VODAFONE_CASH' ? (
                     <form onSubmit={handleSaveWallet} style={{ display: 'grid', gap: '10px' }}>
-                      <label htmlFor="sending-wallet">{isRtl ? 'رقم المحفظة التي ستحوّل منها' : 'Wallet number you’ll send from'}</label>
+                      <label htmlFor="sending-wallet" style={{ fontSize: '13px', fontWeight: 600, color: textPrimary }}>
+                        {isRtl ? 'رقم المحفظة التي ستحوّل منها' : 'Wallet number you’ll send from'}
+                      </label>
                       <input id="sending-wallet" autoComplete="tel" type="tel" dir="ltr" required maxLength={32} value={walletInput}
                         onChange={e => setWalletInput(e.target.value)} placeholder="01XXXXXXXXX"
-                        style={{ color: textPrimary, background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '10px', padding: '12px' }} />
-                      {senderSaveError && <div role="alert" style={{ color: '#ef4444' }}>{senderSaveError}</div>}
+                        style={{ color: textPrimary, background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '10px', padding: '12px', fontFamily: 'monospace', fontSize: '15px' }} />
+                      {senderSaveError && <div role="alert" style={{ color: '#ef4444', fontSize: '13px' }}>{senderSaveError}</div>}
                       <button type="submit" disabled={isSavingSender || !walletInput.trim()}
-                        style={{ border: 0, borderRadius: '12px', padding: '12px', background: '#2563eb', color: '#fff', fontWeight: 700 }}>
+                        style={{ border: 0, borderRadius: '12px', padding: '12px 18px', background: '#E60000', color: '#fff', fontWeight: 700, cursor: 'pointer', width: 'fit-content' }}>
                         {isRtl ? 'تأكيد رقم المحفظة' : 'Confirm wallet number'}
                       </button>
                     </form>
                   ) : checkout.status === 'REJECTED' ? (
-                    <p role="status" style={{ margin: 0 }}>{isRtl ? 'تم رفض الدفع. تواصل مع المتجر.' : 'Payment was rejected. Contact the merchant.'}</p>
+                    <div role="status" style={{ padding: '14px 16px', borderRadius: '12px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontWeight: 600 }}>
+                      {isRtl ? 'تم رفض الدفع. تواصل مع المتجر.' : 'Payment was rejected. Contact the merchant.'}
+                    </div>
                   ) : checkout.status === 'PENDING_VERIFICATION' ? (
-                    <p role="status" style={{ margin: 0 }}>{isRtl ? 'تم رصد التحويل وهو بانتظار مراجعة المتجر.' : 'Transfer detected. Awaiting merchant verification.'}</p>
+                    <div role="status" style={{ padding: '14px 16px', borderRadius: '12px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', color: '#f59e0b', fontWeight: 600 }}>
+                      {isRtl ? 'تم رصد التحويل وهو بانتظار مراجعة المتجر.' : 'Transfer detected. Awaiting merchant verification.'}
+                    </div>
                   ) : (
                     <>
-                      <div style={{ background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '12px', padding: '14px', display: 'grid', gap: '8px' }}>
-                        <span>{isRtl ? 'حوّل المبلغ المحدد إلى محفظة المتجر' : 'Send the exact amount to the merchant wallet'}</span>
-                        <strong dir="ltr" style={{ width: 'fit-content' }}>{checkout.amountEgp.toFixed(2)} EGP · {checkout.recipientHandle}</strong>
-                        {/^https:\/\/vf\.eg\/vfcash\?id=mt&qrId=[A-Za-z0-9_-]{1,128}$/.test(checkout.deepLinkUrl) && (
-                          <a href={checkout.deepLinkUrl} target="_blank" rel="noopener noreferrer"
-                            style={{ width: 'fit-content', padding: '10px 14px', background: '#2563eb', color: '#fff',
-                              fontWeight: 700, borderRadius: '8px', textDecoration: 'none' }}>
-                            {isRtl ? 'فتح أنا فودافون' : 'Open Ana Vodafone'}
-                          </a>
-                        )}
-                        <button type="button" onClick={() => copyToClipboard(checkout.recipientHandle, 'vodafone-wallet')}
-                          style={{ width: 'fit-content', padding: '8px 12px', color: textPrimary, border: `1px solid ${borderCard}`, borderRadius: '8px', background: bgCard }}>
-                          {copied === 'vodafone-wallet' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ رقم المحفظة' : 'Copy wallet number')}
-                        </button>
+                      <div style={{ background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '14px', padding: '18px', display: 'grid', gap: '14px' }}>
+                        <span style={{ fontSize: '13px', color: textSecondary, fontWeight: 600 }}>
+                          {isRtl ? 'حوّل المبلغ المحدد إلى محفظة المتجر' : 'Send the exact amount to the merchant wallet'}
+                        </span>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
+                          <div style={{ padding: '12px 14px', borderRadius: '10px', background: bgCard, border: `1px solid ${borderCard}` }}>
+                            <div style={{ fontSize: '11px', color: textSecondary, textTransform: 'uppercase', fontWeight: 700 }}>
+                              {isRtl ? 'المبلغ المطلوب' : 'Exact Amount'}
+                            </div>
+                            <div dir="ltr" style={{ fontSize: '18px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginTop: '4px' }}>
+                              {checkout.amountEgp.toFixed(2)} EGP
+                            </div>
+                          </div>
+                          <div style={{ padding: '12px 14px', borderRadius: '10px', background: bgCard, border: `1px solid ${borderCard}` }}>
+                            <div style={{ fontSize: '11px', color: textSecondary, textTransform: 'uppercase', fontWeight: 700 }}>
+                              {isRtl ? 'محفظة المتجر' : 'Merchant Wallet'}
+                            </div>
+                            <div dir="ltr" style={{ fontSize: '18px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginTop: '4px' }}>
+                              {checkout.recipientHandle}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                          {/^https:\/\/vf\.eg\/vfcash\?id=mt&qrId=[A-Za-z0-9_-]{1,128}$/.test(checkout.deepLinkUrl) && (
+                            <a href={checkout.deepLinkUrl} target="_blank" rel="noopener noreferrer"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 16px', background: '#E60000', color: '#fff',
+                                fontWeight: 700, fontSize: '13.5px', borderRadius: '10px', textDecoration: 'none' }}>
+                              <ExternalLink size={15} />
+                              <span>{isRtl ? 'فتح أنا فودافون' : 'Open Ana Vodafone'}</span>
+                            </a>
+                          )}
+                          <button type="button" onClick={() => copyToClipboard(checkout.recipientHandle, 'vodafone-wallet')}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 14px', color: textPrimary, border: `1px solid ${borderCard}`, borderRadius: '10px', background: bgCard, fontWeight: 600, fontSize: '13.5px', cursor: 'pointer' }}>
+                            {copied === 'vodafone-wallet' ? <Check size={15} color="#10b981" /> : <Copy size={15} />}
+                            <span>{copied === 'vodafone-wallet' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ رقم المحفظة' : 'Copy wallet number')}</span>
+                          </button>
+                        </div>
                       </div>
-                      <p role="status" style={{ margin: 0, color: textSecondary }}>
-                        {isRtl ? 'بانتظار التحويل من المحفظة' : 'Waiting for the transfer from wallet'} <bdi>{checkout.senderHandle}</bdi>
-                      </p>
+                      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px', width: 'fit-content', padding: '10px 14px', borderRadius: '10px', background: bgSubCard, border: `1px solid ${borderCard}`, color: textSecondary, fontSize: '13px' }}>
+                        <Clock size={15} />
+                        <span>
+                          {isRtl ? 'بانتظار التحويل من المحفظة' : 'Waiting for the transfer from wallet'}{' '}
+                          <strong dir="ltr" style={{ color: textPrimary, fontFamily: 'monospace' }}><bdi>{checkout.senderHandle}</bdi></strong>
+                        </span>
+                      </div>
                     </>
                   )}
                 </section>

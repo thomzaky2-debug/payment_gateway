@@ -244,6 +244,9 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
         try { clearLiveCheckoutAttempt(localStorage, settings.id); } catch { /* Keep the successful result visible; an uncleared attempt can only replay this session. */ }
         if (showToast) showToast('success', isRtl ? 'تم إنشاء جلسة الدفع بنجاح مع تفاصيل المنتجات!' : 'Checkout session created successfully with product order details!');
       } else {
+        if (res.status >= 400 && res.status < 500) {
+          try { clearLiveCheckoutAttempt(localStorage, settings.id); } catch { /* Ignore storage cleanup failure */ }
+        }
         if (showToast) showToast('error', data.error || (isRtl ? 'فشل إنشاء جلسة الدفع' : 'Live checkout failed'));
       }
     } catch (error: any) {
