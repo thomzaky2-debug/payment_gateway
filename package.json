@@ -44,7 +44,7 @@
     "nodemailer": "^10.0.13",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "7.18.4",
+    "react-router-dom": "7.18.8",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1"
   },
@@ -68,6 +68,7 @@
     "vite": "^6.3.5"
   },
   "overrides": {
-    "deepmerge-ts": "8.0.0"
+    "deepmerge-ts": "8.0.0",
+    "effect": "3.22.6"
   }
 }
