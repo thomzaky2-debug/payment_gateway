@@ -180,4 +180,27 @@
     <string name="hide_detector_details">Hide troubleshooting details</string>
     <string name="filters_sort">Filters and sorting</string>
     <string name="filters_active">Filters and sorting · Active</string>
+    <string name="credential_rejected_title">Phone credential rejected</string>
+    <string name="credential_rejected_detail">This phone\'s credential was rejected — sign in again to resume uploads.</string>
+    <string name="sign_in_again">Sign in again</string>
+    <string name="retry_credential_rejected">Credential was rejected — sign in again to upload queued receipts.</string>
+    <string name="upload_error_generic">Some queued receipts could not be uploaded. Check your connection or sign in again.</string>
+    <string name="other_account_queue_title">Other account receipts</string>
+    <string name="other_account_queue_detail">%1$d queued receipt(s) belong to another merchant account. Sign in to that account to upload them.</string>
+    <string name="switch_account">Switch account</string>
+    <string name="consent_status_title">Detection consent</string>
+    <string name="consent_granted">Accepted</string>
+    <string name="consent_required">Required — tap to review</string>
+    <string name="review_consent">Review and accept consent</string>
+    <string name="post_notifications_title">App notifications</string>
+    <string name="post_notifications_on">Allowed</string>
+    <string name="post_notifications_off">Blocked</string>
+    <string name="post_notifications_detail">Allow app notifications so Android keeps the detector visible and running in the background.</string>
+    <string name="allow_app_notifications">Enable app notifications</string>
+    <string name="health_chip_access">Notif. access</string>
+    <string name="health_chip_listener">Listener</string>
+    <string name="health_chip_service">Background</string>
+    <string name="health_chip_battery">Battery</string>
+    <string name="health_chip_alerts">Alerts</string>
+    <string name="health_chip_consent">Consent</string>
 </resources>

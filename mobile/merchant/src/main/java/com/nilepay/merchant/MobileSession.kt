@@ -58,7 +58,7 @@ class MerchantSession(context: Context) {
     private val statePrefs = appContext.getSharedPreferences("nilepay_merchant_state", Context.MODE_PRIVATE)
 
     val isSignedIn: Boolean get() = tokens.hasValidSession()
-    val hasDisclosureConsent: Boolean get() = statePrefs.getInt("disclosure_version", 0) == 3 && statePrefs.getLong("disclosure_consent_at", 0L) > 0L
+    val hasDisclosureConsent: Boolean get() = statePrefs.getInt("disclosure_version", 0) == DISCLOSURE_VERSION && statePrefs.getLong("disclosure_consent_at", 0L) > 0L
     val businessName: String get() = decrypt("business_name") ?: ""
     val merchantEmail: String get() = decrypt("merchant_email") ?: ""
     val deviceToken: String? get() = decrypt("device_token")
@@ -93,7 +93,7 @@ class MerchantSession(context: Context) {
     }
 
     fun recordConsent() {
-        statePrefs.edit().putInt("disclosure_version", 3).putLong("disclosure_consent_at", System.currentTimeMillis()).apply()
+        statePrefs.edit().putInt("disclosure_version", DISCLOSURE_VERSION).putLong("disclosure_consent_at", System.currentTimeMillis()).apply()
     }
 
     fun recordHeartbeat() = statePrefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
@@ -120,6 +120,10 @@ class MerchantSession(context: Context) {
     }
 
     private fun decrypt(key: String): String? = prefs.getString(key, null)?.let(crypto::decrypt)
+
+    companion object {
+        const val DISCLOSURE_VERSION = 3
+    }
 }
 
 class MobileGatewayClient(

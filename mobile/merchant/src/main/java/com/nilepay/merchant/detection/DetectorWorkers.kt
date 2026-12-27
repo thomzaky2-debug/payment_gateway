@@ -44,6 +44,8 @@ class PaymentUploadWorker(context: Context, params: WorkerParameters) : Coroutin
             return Result.success()
         }
         val identity = session.detectorIdentity() ?: return Result.failure()
+        // Cross-account receipts stay preserved in Room (never uploaded under another
+        // merchant's token) and are surfaced on the Health screen via countForOtherMerchants.
         if (event.merchantKey != identity.merchantKey) return Result.success()
         val vodafone = event.paymentMethod == "VODAFONE_CASH"
         val json = JSONObject()
@@ -107,7 +109,9 @@ object DetectorWork {
     fun sendHeartbeatSync(context: Context): Boolean {
         val appContext = context.applicationContext
         val session = MerchantSession(appContext)
-        if (!session.isSignedIn || !session.hasDisclosureConsent) return false
+        if (!session.isSignedIn) return false
+        val consentGranted = session.hasDisclosureConsent
+        val effectiveListener = NotificationAccess.isEnabled(appContext) && consentGranted
         val body = JSONObject()
             .put("deviceId", session.tokens.getDeviceId())
             .put("appVersion", BuildConfig.VERSION_NAME)
@@ -116,9 +120,10 @@ object DetectorWork {
             // understanding notifications shows up instead of going quiet.
             .put("unreadNotifications", session.unreadNotifications)
             .put("droppedNotifications", session.droppedNotifications)
-            // Whether notification access is actually granted right now. Without
-            // it the dashboard cannot tell a quiet phone from a dead listener.
-            .put("listenerEnabled", NotificationAccess.isEnabled(appContext))
+            // Whether disclosure consent is current and notification access is enabled.
+            // Without both, the dashboard cannot tell a quiet phone from a stopped listener.
+            .put("consentGranted", consentGranted)
+            .put("listenerEnabled", effectiveListener)
         val request = Request.Builder()
             .url("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/settings/detector/heartbeat")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -127,7 +132,7 @@ object DetectorWork {
             session.gatewayClient.executeAuthenticated(request).use {
                 if (it.isSuccessful) {
                     session.recordHeartbeat()
-                    session.recordListenerEnabled(NotificationAccess.isEnabled(appContext))
+                    session.recordListenerEnabled(effectiveListener)
                     true
                 } else false
             }
@@ -163,18 +168,22 @@ object DetectorWork {
 
     const val AUTH_ERROR = "AUTH"
 
+    internal fun isCredentialError(lastError: String?): Boolean =
+        lastError == AUTH_ERROR || lastError == "HTTP 401" || lastError == "HTTP 403"
+
     /** Permanent failures stay flagged; only a rejected credential heals with a new one. */
     internal fun shouldRetry(lastError: String?, credentialOk: Boolean): Boolean = when {
         lastError == null -> true
-        lastError == AUTH_ERROR -> credentialOk
+        isCredentialError(lastError) -> credentialOk
         lastError == "HTTP 408" || lastError == "HTTP 429" -> true
         lastError.startsWith("HTTP 5") -> true
         else -> false
     }
 
-    suspend fun retryQueued(context: Context, credentialOk: Boolean = false) {
-        val merchantKey = MerchantSession(context).detectorIdentity()?.merchantKey ?: return
+    suspend fun retryQueued(context: Context, credentialOk: Boolean = false): Int {
+        val merchantKey = MerchantSession(context).detectorIdentity()?.merchantKey ?: return 0
         val dao = DetectionDatabase.get(context).events()
+        var retried = 0
         dao.forMerchant(merchantKey).forEach { event ->
             if (!shouldRetry(event.lastError, credentialOk)) return@forEach
             dao.clearAttention(event.eventId)
@@ -193,6 +202,8 @@ object DetectorWork {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "payment-${event.eventId}", ExistingWorkPolicy.KEEP, request
             )
+            retried++
         }
+        return retried
     }
 }

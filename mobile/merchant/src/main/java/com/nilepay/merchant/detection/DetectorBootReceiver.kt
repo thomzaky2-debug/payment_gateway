@@ -8,6 +8,7 @@ import com.nilepay.merchant.MerchantSession
 class DetectorBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val appContext = context?.applicationContext ?: return
+        if (!isUserUnlocked(appContext)) return
         val action = intent?.action ?: return
         if (action in SUPPORTED_ACTIONS) {
             val session = MerchantSession(appContext)
@@ -19,13 +20,10 @@ class DetectorBootReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_RESTART_DETECTOR = "com.nilepay.merchant.action.RESTART_DETECTOR"
         private val SUPPORTED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",
-            ACTION_RESTART_DETECTOR
         )
     }
 }

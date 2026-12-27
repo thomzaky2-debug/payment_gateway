@@ -58,6 +58,9 @@ interface DetectionDao {
     @Query("SELECT * FROM pending_payment_events WHERE merchantKey = :merchantKey ORDER BY createdAt ASC")
     suspend fun forMerchant(merchantKey: String): List<PendingPaymentEvent>
 
+    @Query("SELECT COUNT(*) FROM pending_payment_events WHERE merchantKey IS NOT NULL AND merchantKey != :merchantKey")
+    suspend fun countForOtherMerchants(merchantKey: String): Int
+
     @Query("UPDATE pending_payment_events SET needsAttention = 0, lastError = NULL WHERE eventId = :id")
     suspend fun clearAttention(id: String)
 }

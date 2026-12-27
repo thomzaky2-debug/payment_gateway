@@ -215,6 +215,7 @@ class DetectorKeepAliveService : Service() {
 
         fun ensureRunning(context: Context) {
             val appContext = context.applicationContext
+            if (!isUserUnlocked(appContext)) return
             val session = MerchantSession(appContext)
             if (!session.isSignedIn || !session.hasDisclosureConsent) return
             DetectorWork.scheduleHeartbeat(appContext)
@@ -299,8 +300,8 @@ class DetectorKeepAliveService : Service() {
         private fun scheduleSelfRestart(context: Context) {
             try {
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val restartIntent = Intent(context, DetectorBootReceiver::class.java).apply {
-                    action = DetectorBootReceiver.ACTION_RESTART_DETECTOR
+                val restartIntent = Intent(context, DetectorRestartReceiver::class.java).apply {
+                    action = DetectorRestartReceiver.ACTION_RESTART_DETECTOR
                 }
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,

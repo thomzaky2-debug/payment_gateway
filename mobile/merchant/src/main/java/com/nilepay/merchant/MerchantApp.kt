@@ -1,14 +1,19 @@
 package com.nilepay.merchant
 
+import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +37,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountCircle
@@ -44,6 +51,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -51,6 +59,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -195,6 +204,7 @@ fun MerchantApp() {
                     preferences.theme = selected
                     theme = selected
                 },
+                onReviewConsent = { consented = false },
                 onSignOut = {
                     DetectorKeepAliveService.stop(context)
                     session.signOut()
@@ -212,6 +222,7 @@ private fun MerchantWorkspace(
     preferences: MerchantPreferences,
     selectedTheme: MerchantTheme,
     onThemeChanged: (MerchantTheme) -> Unit,
+    onReviewConsent: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -224,9 +235,13 @@ private fun MerchantWorkspace(
     var payments by remember { mutableStateOf<List<MerchantPayment>>(emptyList()) }
     var paymentsError by remember { mutableStateOf<String?>(null) }
     var notificationAccess by remember { mutableStateOf(hasNotificationAccess(context)) }
+    var postNotificationsGranted by remember { mutableStateOf(hasPostNotificationsPermission(context)) }
+    var consentGranted by remember { mutableStateOf(session.hasDisclosureConsent) }
     var batteryUnrestricted by remember { mutableStateOf(DetectorKeepAliveService.isIgnoringBatteryOptimizations(context)) }
     var queuedEvents by remember { mutableStateOf(0) }
     var attentionEvents by remember { mutableStateOf(0) }
+    var otherAccountQueuedEvents by remember { mutableStateOf(0) }
+    var credentialRejected by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableStateOf(0) }
     var hasObservedFirstResume by remember { mutableStateOf(false) }
@@ -239,17 +254,33 @@ private fun MerchantWorkspace(
     var retryFeedback by remember { mutableStateOf<String?>(null) }
     var uploadError by remember { mutableStateOf<String?>(null) }
     var diagnosticsAt by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    suspend fun refreshQueueDiagnostics() {
+        withContext(Dispatchers.IO) {
+            val key = session.detectionMerchantKey
+            val dao = DetectionDatabase.get(context).events()
+            val events = key?.let { dao.forMerchant(it) }.orEmpty()
+            val otherCount = key?.let { dao.countForOtherMerchants(it) } ?: 0
+            val hasAuthError = events.any { com.nilepay.merchant.detection.DetectorWork.isCredentialError(it.lastError) }
+            val nonAuthErrors = events.mapNotNull { it.lastError }
+                .filterNot { com.nilepay.merchant.detection.DetectorWork.isCredentialError(it) }
+                .distinct()
+            queuedEvents = events.size
+            attentionEvents = events.count { it.needsAttention }
+            otherAccountQueuedEvents = otherCount
+            credentialRejected = hasAuthError
+            uploadError = if (nonAuthErrors.isNotEmpty()) context.getString(R.string.upload_error_generic) else null
+        }
+    }
+
     LaunchedEffect(destination) {
         if (destination != MerchantDestination.Health && destination != MerchantDestination.Overview) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (true) {
-            withContext(Dispatchers.IO) {
-                val events = session.detectionMerchantKey?.let { DetectionDatabase.get(context).events().forMerchant(it) }.orEmpty()
-                queuedEvents = events.size
-                attentionEvents = events.count { it.needsAttention }
-                uploadError = events.mapNotNull { it.lastError }.distinct().joinToString("; ").ifBlank { null }
-            }
+            refreshQueueDiagnostics()
             notificationAccess = hasNotificationAccess(context)
+            postNotificationsGranted = hasPostNotificationsPermission(context)
+            consentGranted = session.hasDisclosureConsent
             batteryUnrestricted = DetectorKeepAliveService.isIgnoringBatteryOptimizations(context)
             detectorConnected = com.nilepay.merchant.detection.InstaPayNotificationListener.connected && DetectorKeepAliveService.running
             diagnosticsAt = System.currentTimeMillis()
@@ -262,6 +293,8 @@ private fun MerchantWorkspace(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationAccess = hasNotificationAccess(context)
+                postNotificationsGranted = hasPostNotificationsPermission(context)
+                consentGranted = session.hasDisclosureConsent
                 batteryUnrestricted = DetectorKeepAliveService.isIgnoringBatteryOptimizations(context)
                 DetectorKeepAliveService.ensureRunning(context)
                 if (hasObservedFirstResume) refreshKey++ else hasObservedFirstResume = true
@@ -275,6 +308,8 @@ private fun MerchantWorkspace(
         loading = true
         DetectorKeepAliveService.ensureRunning(context)
         batteryUnrestricted = DetectorKeepAliveService.isIgnoringBatteryOptimizations(context)
+        postNotificationsGranted = hasPostNotificationsPermission(context)
+        consentGranted = session.hasDisclosureConsent
         runCatching { withContext(Dispatchers.IO) { session.gatewayClient.profile() } }
             .onSuccess { merchantProfile = it }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -285,11 +320,7 @@ private fun MerchantWorkspace(
         runCatching { withContext(Dispatchers.IO) { session.gatewayClient.recentPayments() } }
             .onSuccess { payments = it; paymentsError = null }
             .onFailure { paymentsError = it.message }
-        withContext(Dispatchers.IO) {
-            val events = session.detectionMerchantKey?.let { DetectionDatabase.get(context).events().forMerchant(it) }.orEmpty()
-            queuedEvents = events.size
-            attentionEvents = events.count { it.needsAttention }
-        }
+        refreshQueueDiagnostics()
         loading = false
     }
 
@@ -302,7 +333,7 @@ private fun MerchantWorkspace(
                 dashboard = dashboard,
                 dashboardError = dashboardError ?: paymentsError,
                 payments = payments.take(9),
-                notificationAccess = notificationAccess && detectorConnected,
+                notificationAccess = notificationAccess && detectorConnected && consentGranted,
                 loading = loading,
                 onPaymentSelected = { focusManager.clearFocus(); keyboard?.hide(); selectedPayment = it },
                 onReviewSetup = { destination = MerchantDestination.Health },
@@ -319,14 +350,31 @@ private fun MerchantWorkspace(
                 batteryUnrestricted,
                 queuedEvents,
                 attentionEvents,
+                postNotificationsGranted = postNotificationsGranted,
+                consentGranted = consentGranted,
+                credentialRejected = credentialRejected,
+                otherAccountQueuedEvents = otherAccountQueuedEvents,
                 onOpenSettings = {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     notificationAccess = hasNotificationAccess(context)
+                },
+                onOpenAppNotifications = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    )
                 },
                 onAllowUnrestrictedBattery = {
                     DetectorKeepAliveService.requestIgnoreBatteryOptimizations(context)
                     batteryUnrestricted = DetectorKeepAliveService.isIgnoringBatteryOptimizations(context)
                 },
+                onReauthenticate = {
+                    workspaceScope.launch {
+                        withContext(Dispatchers.IO) { session.gatewayClient.logout() }
+                        onSignOut()
+                    }
+                },
+                onReviewConsent = onReviewConsent,
                 retrying = retrying, retryFeedback = retryFeedback,
                 uploadError = uploadError, diagnosticsAt = diagnosticsAt,
                 onRetryQueue = {
@@ -334,8 +382,17 @@ private fun MerchantWorkspace(
                         retrying = true
                         retryFeedback = null
                         try {
-                            withContext(Dispatchers.IO) { com.nilepay.merchant.detection.DetectorWork.retryQueued(context) }
-                            retryFeedback = context.getString(R.string.retry_scheduled)
+                            val (credentialOk, retried) = withContext(Dispatchers.IO) {
+                                val ok = com.nilepay.merchant.detection.DetectorWork.sendHeartbeatSync(context)
+                                val count = com.nilepay.merchant.detection.DetectorWork.retryQueued(context, credentialOk = ok)
+                                ok to count
+                            }
+                            refreshQueueDiagnostics()
+                            retryFeedback = when {
+                                !credentialOk && credentialRejected -> context.getString(R.string.retry_credential_rejected)
+                                retried > 0 -> context.getString(R.string.retry_scheduled)
+                                else -> context.getString(R.string.retry_failed)
+                            }
                         } catch (error: Exception) {
                             if (error is kotlinx.coroutines.CancellationException) throw error
                             retryFeedback = error.message ?: context.getString(R.string.retry_failed)
@@ -398,47 +455,62 @@ internal fun MerchantScaffold(
         containerColor = NilePayTheme.colors.background,
         topBar = {
             Column(Modifier.statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (searchActive) TextField(
-                        value = searchQuery, onValueChange = { onSearch(it.take(200)) },
-                        placeholder = { Text(stringResource(R.string.store_search), maxLines = 1,
-                            style = NilePayTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        trailingIcon = {
-                            IconButton(onClick = { navigate(MerchantDestination.Settings) }) {
-                                MerchantAvatar(merchantProfile.imageData, merchantProfile.businessName, Modifier.size(32.dp))
-                            }
-                        },
-                        singleLine = true, shape = CircleShape, modifier = Modifier.weight(1f).focusRequester(searchFocus),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = NilePayTheme.colors.surfaceSubtle,
-                            unfocusedContainerColor = NilePayTheme.colors.surfaceSubtle,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = NilePayTheme.colors.onSurface,
-                            unfocusedTextColor = NilePayTheme.colors.onSurface,
-                            focusedPlaceholderColor = NilePayTheme.colors.onSurfaceSecondary,
-                            unfocusedPlaceholderColor = NilePayTheme.colors.onSurfaceSecondary)
-                    )
-                    else Row(
-                        Modifier.weight(1f).heightIn(min = 56.dp).clip(CircleShape)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier.weight(1f).height(48.dp).clip(CircleShape)
                             .background(NilePayTheme.colors.surfaceSubtle)
-                            .clickable { searchActive = true; onDestination(MerchantDestination.Payments) }
-                            .padding(start = 16.dp, end = 4.dp),
+                            .clickable {
+                                if (!searchActive) {
+                                    searchActive = true
+                                    onDestination(MerchantDestination.Payments)
+                                }
+                            }
+                            .padding(start = 14.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Filled.Search, null, tint = NilePayTheme.colors.onSurfaceSecondary)
-                        Text(searchQuery.ifBlank { stringResource(R.string.store_search) },
-                            Modifier.weight(1f), style = NilePayTheme.typography.bodyMedium,
-                            color = NilePayTheme.colors.onSurfaceSecondary, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = { navigate(MerchantDestination.Settings) }) {
-                            MerchantAvatar(merchantProfile.imageData, merchantProfile.businessName, Modifier.size(32.dp))
+                        Icon(Icons.Filled.Search, null, tint = NilePayTheme.colors.onSurfaceSecondary, modifier = Modifier.size(20.dp))
+                        if (searchActive) {
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { onSearch(it.take(200)) },
+                                singleLine = true,
+                                textStyle = NilePayTheme.typography.bodyMedium.copy(color = NilePayTheme.colors.onSurface),
+                                cursorBrush = SolidColor(NilePayTheme.colors.primary),
+                                modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                                decorationBox = { innerTextField ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                stringResource(R.string.store_search),
+                                                style = NilePayTheme.typography.bodyMedium,
+                                                color = NilePayTheme.colors.onSurfaceSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        } else {
+                            Text(
+                                searchQuery.ifBlank { stringResource(R.string.store_search) },
+                                Modifier.weight(1f),
+                                style = NilePayTheme.typography.bodyMedium,
+                                color = NilePayTheme.colors.onSurfaceSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { navigate(MerchantDestination.Settings) }, modifier = Modifier.size(40.dp)) {
+                            MerchantAvatar(merchantProfile.imageData, merchantProfile.businessName, Modifier.size(30.dp))
                         }
                     }
-                    IconButton(onClick = onRefresh, enabled = !loading) {
-                        if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    IconButton(onClick = onRefresh, enabled = !loading, modifier = Modifier.size(40.dp)) {
+                        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh), tint = NilePayTheme.colors.onSurfaceSecondary)
                     }
                 }
@@ -673,8 +745,8 @@ private fun ScreenColumn(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(NilePayTheme.spacing.md),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(NilePayTheme.spacing.sm),
         content = content
     )
 }
@@ -692,9 +764,6 @@ internal fun OverviewScreen(
     onViewPayments: () -> Unit
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val sectionWidth = (configuration.screenWidthDp - 32).coerceAtLeast(200).dp
-    val featureWidth = (sectionWidth * 0.9f).coerceAtMost(380.dp)
     ScreenColumn(contentPadding) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -703,35 +772,61 @@ internal fun OverviewScreen(
                 Text(stringResource(R.string.store_live), style = NilePayTheme.typography.bodySmall,
                     color = NilePayTheme.colors.onSurfaceSecondary)
             }
-            NilePayLogo(Modifier.size(28.dp))
+            NilePayLogo(Modifier.size(26.dp))
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.width(featureWidth).clip(NilePayTheme.shapes.extraLarge)
-                .background(NilePayTheme.colors.primary.copy(alpha = 0.17f)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Payments, null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(22.dp))
-                    Text(stringResource(R.string.metric_received_today), style = NilePayTheme.typography.titleMedium,
-                        color = NilePayTheme.colors.onSurface)
-                }
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 96.dp)
+                .clip(NilePayTheme.shapes.extraLarge)
+                .background(NilePayTheme.colors.primary.copy(alpha = 0.14f))
+                .clickable(onClick = onViewPayments)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.metric_received_today),
+                    style = NilePayTheme.typography.labelMedium,
+                    color = NilePayTheme.colors.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 if (dashboard != null) NilePayAmountText(dashboard.todayTotalEgp, size = NilePayAmountSize.Large)
                 else Text("—", style = NilePayTheme.typography.headlineLarge, color = NilePayTheme.colors.onSurface)
-                Text(stringResource(R.string.received_today_detail), style = NilePayTheme.typography.bodySmall,
-                    color = NilePayTheme.colors.onSurfaceSecondary)
-                NilePayButton(stringResource(R.string.nav_payments), onViewPayments, style = NilePayButtonStyle.Primary)
+                Text(
+                    stringResource(R.string.received_today_detail),
+                    style = NilePayTheme.typography.bodySmall,
+                    color = NilePayTheme.colors.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Column(Modifier.width(featureWidth).clip(NilePayTheme.shapes.extraLarge)
-                .background(NilePayTheme.colors.surfaceCard).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Shield, null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(22.dp))
-                    Text(stringResource(if (notificationAccess) R.string.detection_ready else R.string.detector_off),
-                        style = NilePayTheme.typography.titleMedium, color = NilePayTheme.colors.onSurface)
-                }
-                Text(stringResource(R.string.overview_subtitle), style = NilePayTheme.typography.bodySmall,
-                    color = NilePayTheme.colors.onSurfaceSecondary)
-                NilePayButton(stringResource(R.string.nav_health), onReviewSetup, style = NilePayButtonStyle.Secondary)
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(
+                        if (notificationAccess) NilePayTheme.colors.statusConfirmedContainer
+                        else NilePayTheme.colors.statusPendingContainer
+                    )
+                    .clickable(onClick = onReviewSetup)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    if (notificationAccess) Icons.Filled.Wifi else Icons.Filled.WifiOff,
+                    contentDescription = null,
+                    tint = if (notificationAccess) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    stringResource(if (notificationAccess) R.string.detection_ready else R.string.detector_off),
+                    style = NilePayTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (notificationAccess) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -1003,28 +1098,35 @@ private fun PaymentCard(payment: MerchantPayment, onClick: (MerchantPayment) -> 
 
     NilePayCard(
         onClick = { onClick(payment) },
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Payments, null, tint = iconTint, modifier = Modifier.size(20.dp))
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Payments, null, tint = iconTint, modifier = Modifier.size(16.dp))
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(payment.sender, style = NilePayTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(CairoTime.formatCard(payment.createdAt), style = NilePayTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                        color = NilePayTheme.colors.onSurfaceSecondary)
-                }
-            }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    payment.sender,
+                    modifier = Modifier.weight(1f),
+                    style = NilePayTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 NilePayAmountText(payment.receivedAmountEgp ?: payment.amountEgp, size = NilePayAmountSize.Small)
-                NilePayStatusChip(status = paymentStatus)
             }
-            payment.productCategory?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    CairoTime.formatCard(payment.createdAt),
+                    modifier = Modifier.weight(1f).padding(start = 36.dp),
+                    style = NilePayTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                    color = NilePayTheme.colors.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                NilePayStatusChip(status = paymentStatus)
             }
         }
     }
@@ -1309,7 +1411,14 @@ private fun HealthScreen(
     retrying: Boolean,
     retryFeedback: String?,
     uploadError: String?,
-    diagnosticsAt: Long
+    diagnosticsAt: Long,
+    postNotificationsGranted: Boolean = true,
+    consentGranted: Boolean = true,
+    credentialRejected: Boolean = false,
+    otherAccountQueuedEvents: Int = 0,
+    onOpenAppNotifications: () -> Unit = {},
+    onReauthenticate: () -> Unit = {},
+    onReviewConsent: () -> Unit = {}
 ) {
     val context = LocalContext.current
     DetectorContent(
@@ -1318,7 +1427,14 @@ private fun HealthScreen(
         DetectorKeepAliveService.running, queuedEvents, attentionEvents,
         session.lastDetectedAt, session.lastHeartbeatAt, retrying, retryFeedback, uploadError, diagnosticsAt,
         onOpenSettings, onAllowUnrestrictedBattery, onRetryQueue,
-        onReconnect = { DetectorKeepAliveService.ensureRunning(context) }
+        onReconnect = { DetectorKeepAliveService.ensureRunning(context) },
+        postNotificationsGranted = postNotificationsGranted,
+        consentGranted = consentGranted,
+        credentialRejected = credentialRejected,
+        otherAccountQueuedEvents = otherAccountQueuedEvents,
+        onOpenAppNotifications = onOpenAppNotifications,
+        onReauthenticate = onReauthenticate,
+        onReviewConsent = onReviewConsent
     )
 }
 
@@ -1340,19 +1456,104 @@ internal fun DetectorContent(
     onOpenSettings: () -> Unit,
     onAllowUnrestrictedBattery: () -> Unit,
     onRetryQueue: () -> Unit,
-    onReconnect: () -> Unit
+    onReconnect: () -> Unit,
+    postNotificationsGranted: Boolean = true,
+    consentGranted: Boolean = true,
+    credentialRejected: Boolean = false,
+    otherAccountQueuedEvents: Int = 0,
+    onOpenAppNotifications: () -> Unit = {},
+    onReauthenticate: () -> Unit = {},
+    onReviewConsent: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showDetails by remember { mutableStateOf(false) }
+    var selectedChip by remember { mutableStateOf<String?>(null) }
     var reconnectRequested by remember { mutableStateOf(false) }
+    val hasCredentialError = credentialRejected || com.nilepay.merchant.detection.DetectorWork.isCredentialError(uploadError)
+    val sanitizedUploadError = uploadError?.takeUnless { com.nilepay.merchant.detection.DetectorWork.isCredentialError(it) }
+    val allHealthy = notificationAccess && batteryUnrestricted && listenerConnected && serviceActive &&
+        postNotificationsGranted && consentGranted && !hasCredentialError
+
     LaunchedEffect(reconnectRequested, listenerConnected, serviceActive) {
         if (listenerConnected && serviceActive) reconnectRequested = false
         else if (reconnectRequested) { delay(10_000); reconnectRequested = false }
     }
     ScreenColumn(contentPadding) {
         NilePayCard(contentPadding = PaddingValues(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HealthHeader(notificationAccess && batteryUnrestricted && listenerConnected && serviceActive)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HealthHeader(allHealthy)
+                // Compact 2-column grid of health status chips; detail opens inline on tap.
+                val chips = listOf(
+                    Triple("access", stringResource(R.string.health_chip_access), notificationAccess),
+                    Triple("listener", stringResource(R.string.health_chip_listener), listenerConnected),
+                    Triple("service", stringResource(R.string.health_chip_service), serviceActive),
+                    Triple("battery", stringResource(R.string.health_chip_battery), batteryUnrestricted),
+                    Triple("alerts", stringResource(R.string.health_chip_alerts), postNotificationsGranted),
+                    Triple("consent", stringResource(R.string.health_chip_consent), consentGranted)
+                )
+                chips.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { (id, label, ok) ->
+                            HealthStatusChip(
+                                label = label,
+                                healthy = ok,
+                                selected = selectedChip == id,
+                                modifier = Modifier.weight(1f),
+                                onClick = { selectedChip = if (selectedChip == id) null else id }
+                            )
+                        }
+                    }
+                }
+                selectedChip?.let { chip ->
+                    val detail = when (chip) {
+                        "access" -> stringResource(if (notificationAccess) R.string.notification_access_on else R.string.notification_access_off)
+                        "listener" -> stringResource(if (listenerConnected) R.string.listener_connected else R.string.listener_disconnected)
+                        "service" -> stringResource(if (serviceActive) R.string.continuous_service_on else R.string.continuous_service_off)
+                        "battery" -> stringResource(if (batteryUnrestricted) R.string.battery_protection_on else R.string.battery_protection_off)
+                        "alerts" -> stringResource(if (postNotificationsGranted) R.string.post_notifications_on else R.string.post_notifications_detail)
+                        else -> stringResource(if (consentGranted) R.string.consent_granted else R.string.consent_required)
+                    }
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(NilePayTheme.shapes.medium)
+                            .background(NilePayTheme.colors.surfaceSubtle)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(detail, style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
+                    }
+                }
+                if (!consentGranted) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(NilePayTheme.shapes.medium)
+                            .background(NilePayTheme.colors.destructive.copy(alpha = 0.12f))
+                            .padding(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.consent_required), style = NilePayTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold, color = NilePayTheme.colors.destructive)
+                            NilePayButton(stringResource(R.string.review_consent), onReviewConsent,
+                                modifier = Modifier.fillMaxWidth(), style = NilePayButtonStyle.Primary)
+                        }
+                    }
+                }
+                if (hasCredentialError) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(NilePayTheme.shapes.medium)
+                            .background(NilePayTheme.colors.destructive.copy(alpha = 0.12f))
+                            .padding(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.credential_rejected_title), style = NilePayTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold, color = NilePayTheme.colors.destructive)
+                            Text(stringResource(R.string.credential_rejected_detail), style = NilePayTheme.typography.bodySmall,
+                                color = NilePayTheme.colors.onSurface)
+                            NilePayButton(stringResource(R.string.sign_in_again), onReauthenticate,
+                                modifier = Modifier.fillMaxWidth(), style = NilePayButtonStyle.Primary)
+                        }
+                    }
+                }
                 if (!notificationAccess) {
                     NilePayButton(stringResource(R.string.open_notification_access), onOpenSettings,
                         modifier = Modifier.fillMaxWidth())
@@ -1366,6 +1567,12 @@ internal fun DetectorContent(
                         style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
                     TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.open_notification_access)) }
                 }
+                if (!postNotificationsGranted) {
+                    Text(stringResource(R.string.post_notifications_detail), style = NilePayTheme.typography.bodySmall,
+                        color = NilePayTheme.colors.onSurfaceSecondary)
+                    NilePayButton(stringResource(R.string.allow_app_notifications), onOpenAppNotifications,
+                        modifier = Modifier.fillMaxWidth(), style = NilePayButtonStyle.Secondary)
+                }
                 if (!batteryUnrestricted) {
                     NilePayButton(stringResource(R.string.allow_unrestricted_battery), onAllowUnrestrictedBattery,
                         modifier = Modifier.fillMaxWidth(), style = NilePayButtonStyle.Secondary)
@@ -1373,16 +1580,36 @@ internal fun DetectorContent(
             }
         }
         NilePayCard(contentPadding = PaddingValues(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailRow(stringResource(R.string.last_detected_payment), formatDeviceTime(lastDetectedAt))
                 HorizontalDivider(color = NilePayTheme.colors.borderSubtle)
                 DetailRow(stringResource(R.string.pending_uploads),
                     if (queuedEvents == 0) stringResource(R.string.no_pending_uploads)
                     else stringResource(R.string.queue_summary, queuedEvents, attentionEvents))
-                if (queuedEvents > 0) NilePayButton(stringResource(R.string.retry_queued_uploads), onRetryQueue,
-                    modifier = Modifier.fillMaxWidth(), enabled = !retrying, loading = retrying,
-                    style = NilePayButtonStyle.Secondary)
-                uploadError?.let { Text(stringResource(R.string.last_upload_error, it),
+                if (otherAccountQueuedEvents > 0) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clip(NilePayTheme.shapes.medium)
+                            .background(NilePayTheme.colors.statusPendingContainer)
+                            .padding(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.other_account_queue_title),
+                                style = NilePayTheme.typography.labelLarge, color = NilePayTheme.colors.onSurface)
+                            Text(stringResource(R.string.other_account_queue_detail, otherAccountQueuedEvents),
+                                style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
+                            TextButton(onClick = onReauthenticate) {
+                                Text(stringResource(R.string.switch_account))
+                            }
+                        }
+                    }
+                }
+                if (queuedEvents > 0 && !hasCredentialError) {
+                    NilePayButton(stringResource(R.string.retry_queued_uploads), onRetryQueue,
+                        modifier = Modifier.fillMaxWidth(), enabled = !retrying, loading = retrying,
+                        style = NilePayButtonStyle.Secondary)
+                }
+                sanitizedUploadError?.let { Text(stringResource(R.string.last_upload_error, it),
                     style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.destructive) }
                 retryFeedback?.let { Text(it, style = NilePayTheme.typography.bodySmall,
                     color = NilePayTheme.colors.onSurfaceSecondary) }
@@ -1392,15 +1619,7 @@ internal fun DetectorContent(
             Text(stringResource(if (showDetails) R.string.hide_detector_details else R.string.detector_details))
         }
         if (showDetails) NilePayCard(contentPadding = PaddingValues(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HealthCheckRow(Icons.Filled.HealthAndSafety, stringResource(R.string.notification_access),
-                    stringResource(if (notificationAccess) R.string.notification_access_on else R.string.notification_access_off), notificationAccess)
-                HealthCheckRow(Icons.Filled.Wifi, stringResource(R.string.listener_connection),
-                    stringResource(if (listenerConnected) R.string.listener_connected else R.string.listener_disconnected), listenerConnected)
-                HealthCheckRow(Icons.Filled.Shield, stringResource(R.string.continuous_service_title),
-                    stringResource(if (serviceActive) R.string.continuous_service_on else R.string.continuous_service_off), serviceActive)
-                HealthCheckRow(Icons.Filled.Shield, stringResource(R.string.battery_protection_title),
-                    stringResource(if (batteryUnrestricted) R.string.battery_protection_on else R.string.battery_protection_off), batteryUnrestricted)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailRow(stringResource(R.string.last_heartbeat), formatDeviceTime(lastHeartbeatAt))
                 Text(stringResource(R.string.diagnostics_updated, formatDeviceTime(diagnosticsAt)),
                     style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
@@ -1408,9 +1627,11 @@ internal fun DetectorContent(
                     val report = "NilePay ${BuildConfig.VERSION_NAME} / Android ${android.os.Build.VERSION.RELEASE}\n" +
                         "Notification access: $notificationAccess\nListener connected: $listenerConnected\n" +
                         "Foreground service: $serviceActive\nBattery unrestricted: $batteryUnrestricted\n" +
-                        "Queued: $queuedEvents; needs attention: $attentionEvents\n" +
+                        "App notifications: $postNotificationsGranted\nConsent granted: $consentGranted\n" +
+                        "Credential rejected: $hasCredentialError\n" +
+                        "Queued: $queuedEvents; needs attention: $attentionEvents; other accounts: $otherAccountQueuedEvents\n" +
                         "Last heartbeat: ${formatDeviceTime(lastHeartbeatAt)}\n" +
-                        "Last detection: ${formatDeviceTime(lastDetectedAt)}\nUpload error: ${uploadError.orEmpty()}"
+                        "Last detection: ${formatDeviceTime(lastDetectedAt)}\nUpload error: ${sanitizedUploadError.orEmpty()}"
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"; putExtra(Intent.EXTRA_TEXT, report)
                     }, context.getString(R.string.share_diagnostics)))
@@ -1431,7 +1652,7 @@ private fun HealthHeader(notificationAccess: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(44.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(if (notificationAccess) NilePayTheme.colors.statusConfirmedContainer else NilePayTheme.colors.statusPendingContainer),
             contentAlignment = Alignment.Center
@@ -1440,13 +1661,14 @@ private fun HealthHeader(notificationAccess: Boolean) {
                 if (notificationAccess) Icons.Filled.Wifi else Icons.Filled.WifiOff,
                 contentDescription = null,
                 tint = if (notificationAccess) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 stringResource(if (notificationAccess) R.string.detection_ready else R.string.detection_needs_setup),
-                style = NilePayTheme.typography.titleLarge,
+                style = NilePayTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = NilePayTheme.colors.onSurface
             )
             Text(
@@ -1461,35 +1683,46 @@ private fun HealthHeader(notificationAccess: Boolean) {
 private fun hasNotificationAccess(context: android.content.Context): Boolean =
     com.nilepay.merchant.detection.NotificationAccess.isEnabled(context)
 
+private fun hasPostNotificationsPermission(context: android.content.Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
 @Composable
-private fun HealthCheckRow(icon: ImageVector, title: String, detail: String, healthy: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (healthy) NilePayTheme.colors.statusConfirmedContainer else NilePayTheme.colors.statusPendingContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (healthy) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Text(title, style = NilePayTheme.typography.titleMedium, color = NilePayTheme.colors.onSurface)
-            Text(detail, style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
-        }
+private fun HealthStatusChip(
+    label: String,
+    healthy: Boolean,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bg = if (healthy) NilePayTheme.colors.statusConfirmedContainer else NilePayTheme.colors.statusPendingContainer
+    val tint = if (healthy) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending
+    val borderColor = if (selected) NilePayTheme.colors.primary else Color.Transparent
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(NilePayTheme.shapes.medium)
+            .background(bg)
+            .border(1.dp, borderColor, NilePayTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Icon(
-            if (healthy) Icons.Filled.CheckCircle else Icons.AutoMirrored.Filled.HelpOutline,
+            if (healthy) Icons.Filled.CheckCircle else Icons.Filled.Warning,
             contentDescription = null,
-            tint = if (healthy) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.statusPending
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = NilePayTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = NilePayTheme.colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1584,23 +1817,23 @@ internal fun SettingsScreen(
                 }
             }
         }
-        SettingsRow(Icons.Filled.AccountCircle, stringResource(R.string.profile_and_business), stringResource(R.string.profile_and_business_detail)) {
+        SettingsRow(Icons.Filled.AccountCircle, stringResource(R.string.profile_and_business), external = true) {
             open("https://nilepay.runasp.net/#settings/")
         }
-        SettingsRow(Icons.Filled.Settings, stringResource(R.string.app_notifications), stringResource(R.string.app_notifications_detail)) {
+        SettingsRow(Icons.Filled.Settings, stringResource(R.string.app_notifications)) {
             context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         }
-        SettingsRow(Icons.Filled.HealthAndSafety, stringResource(R.string.notification_preferences), stringResource(R.string.notification_preferences_detail)) {
+        SettingsRow(Icons.Filled.HealthAndSafety, stringResource(R.string.notification_preferences)) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         SettingsRow(Icons.Filled.Shield, stringResource(R.string.battery_settings_row_title), stringResource(R.string.battery_settings_row_detail)) {
             DetectorKeepAliveService.requestIgnoreBatteryOptimizations(context)
         }
         PrivacyNoticeLink()
-        SettingsRow(Icons.Filled.Shield, stringResource(R.string.delete_account_title), stringResource(R.string.delete_account_detail)) {
+        SettingsRow(Icons.Filled.Shield, stringResource(R.string.delete_account_title), external = true) {
             open("${BuildConfig.API_BASE_URL.trimEnd('/')}/account-deletion")
         }
-        SettingsRow(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help_and_support), stringResource(R.string.help_and_support_detail)) {
+        SettingsRow(Icons.AutoMirrored.Filled.HelpOutline, stringResource(R.string.help_and_support), external = true) {
             open("https://nilepay.runasp.net/#support/")
         }
         NilePayButton(
@@ -1619,23 +1852,39 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    NilePayCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    external: Boolean = false,
+    onClick: () -> Unit
+) {
+    NilePayCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 Modifier
-                    .size(40.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(NilePayTheme.colors.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(18.dp))
             }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(title, style = NilePayTheme.typography.titleMedium, color = NilePayTheme.colors.onSurface)
-                Text(subtitle, style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(title, style = NilePayTheme.typography.titleMedium, color = NilePayTheme.colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = NilePayTheme.colors.onSurfaceSecondary, modifier = Modifier.size(20.dp))
+            Icon(
+                if (external) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = NilePayTheme.colors.onSurfaceSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

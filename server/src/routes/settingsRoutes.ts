@@ -261,7 +261,7 @@ settingsRouter.put('/profile-image', requireMerchant, async (req: Request, res: 
 settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request, res: Response) => {
   try {
     const client = (req as unknown as { client: any }).client
-    const { deviceId, appVersion, androidVersion, unreadNotifications, droppedNotifications, listenerEnabled } = req.body || {}
+    const { deviceId, appVersion, androidVersion, unreadNotifications, droppedNotifications, listenerEnabled, consentGranted } = req.body || {}
     const cleanDeviceId = typeof deviceId === 'string' ? deviceId.trim().slice(0, 128) : ''
     if (!cleanDeviceId) {
       return res.status(400).json({ ok: false, error: 'Detector device identifier is required.' })
@@ -277,6 +277,8 @@ settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request,
     const unreadCount = count(unreadNotifications)
     const droppedCount = count(droppedNotifications)
     const listenerFlag = flag(listenerEnabled)
+    const consentFlag = flag(consentGranted)
+    const effectiveListenerFlag = consentFlag === false ? false : listenerFlag
 
     const existing = await db.detectorDevice.findUnique({
       where: { clientId_deviceId: { clientId: client.id, deviceId: cleanDeviceId } },
@@ -300,7 +302,7 @@ settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request,
         androidVersion: typeof androidVersion === 'string' ? androidVersion.trim().slice(0, 64) || undefined : undefined,
         lastIp: getRequestIp(req),
         lastSeenAt: new Date(),
-        ...(listenerFlag !== undefined ? { listenerEnabled: listenerFlag } : {}),
+        ...(effectiveListenerFlag !== undefined ? { listenerEnabled: effectiveListenerFlag } : {}),
         ...(unreadCount !== null
           ? { unreadNotifications: unreadCount, ...(unreadCount > 0 ? { lastUnreadAt: new Date() } : {}) }
           : {}),

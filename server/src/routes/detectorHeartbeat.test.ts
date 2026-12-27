@@ -72,4 +72,9 @@ test('the heartbeat stores whether the phone can read notifications', async (t) 
   const legacy = await send({ deviceId: 'phone-1' })
   assert.equal(legacy.status, 200)
   assert.equal('listenerEnabled' in stored.at(-1).update, false)
+
+  // Missing disclosure consent must report listenerEnabled=false even if Android access is still on.
+  const noConsent = await send({ deviceId: 'phone-1', listenerEnabled: true, consentGranted: false })
+  assert.equal(noConsent.status, 200)
+  assert.equal(stored.at(-1).update.listenerEnabled, false)
 })

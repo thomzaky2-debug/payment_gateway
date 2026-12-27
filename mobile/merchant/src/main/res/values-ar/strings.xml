@@ -180,4 +180,27 @@
     <string name="hide_detector_details">إخفاء تفاصيل استكشاف الأخطاء</string>
     <string name="filters_sort">التصفية والترتيب</string>
     <string name="filters_active">التصفية والترتيب · مفعلة</string>
+    <string name="credential_rejected_title">تم رفض بيانات الجهاز</string>
+    <string name="credential_rejected_detail">تم رفض بيانات هذا الجهاز — سجّل الدخول مجددًا لاستئناف الرفع.</string>
+    <string name="sign_in_again">تسجيل الدخول مجددًا</string>
+    <string name="retry_credential_rejected">تم رفض بيانات الجهاز — سجّل الدخول مجددًا لرفع الإيصالات المعلقة.</string>
+    <string name="upload_error_generic">تعذر رفع بعض الإيصالات المعلقة. تحقق من الاتصال أو سجّل الدخول مجددًا.</string>
+    <string name="other_account_queue_title">إيصالات لحساب آخر</string>
+    <string name="other_account_queue_detail">يوجد %1$d إيصال في الانتظار يخص حساب تاجر آخر. سجّل الدخول إلى ذلك الحساب لرفعه.</string>
+    <string name="switch_account">تبديل الحساب</string>
+    <string name="consent_status_title">موافقة الكشف</string>
+    <string name="consent_granted">مفعّلة</string>
+    <string name="consent_required">مطلوبة — اضغط للمراجعة</string>
+    <string name="review_consent">مراجعة وقبول الموافقة</string>
+    <string name="post_notifications_title">إشعارات التطبيق</string>
+    <string name="post_notifications_on">مسموح بها</string>
+    <string name="post_notifications_off">محظورة</string>
+    <string name="post_notifications_detail">اسمح بإشعارات التطبيق ليبقي أندرويد الكاشف ظاهرًا ويعمل في الخلفية.</string>
+    <string name="allow_app_notifications">تفعيل إشعارات التطبيق</string>
+    <string name="health_chip_access">صلاحية الإشعارات</string>
+    <string name="health_chip_listener">قارئ الإشعارات</string>
+    <string name="health_chip_service">الخلفية</string>
+    <string name="health_chip_battery">البطارية</string>
+    <string name="health_chip_alerts">التنبيهات</string>
+    <string name="health_chip_consent">الموافقة</string>
 </resources>
