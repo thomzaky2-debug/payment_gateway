@@ -298,6 +298,7 @@ model Transaction {
   @@index([status, expiresAt])
   @@index([deepLinkToken])
   @@index([createdAt])
+  @@index([senderHandle(ops: raw("gin_trgm_ops")), recipientHandle(ops: raw("gin_trgm_ops")), sessionId(ops: raw("gin_trgm_ops")), detectedRef(ops: raw("gin_trgm_ops"))], map: "Transaction_search_trgm_idx", type: Gin)
 }
 
 // ─── Webhook Delivery Log ──────────────────────────────────────────
