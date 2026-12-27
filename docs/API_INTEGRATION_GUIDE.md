@@ -95,7 +95,9 @@ You can also paste the optional Ana Vodafone transfer link for that wallet, in t
 - Use `paymentMethod: "VODAFONE_CASH"` with `senderPhone` if your integration has already collected the payer’s wallet number. Redirect to `checkoutUrl` for transfer instructions.
 - Use `paymentMethod: "INSTAPAY"` for InstaPay only. Existing integrations that supply `senderHandle` continue using InstaPay by default.
 
-The status API and confirmation webhook include `paymentMethod`. Treat `PENDING_VERIFICATION` as pending. After checking the transfer reference, wallet and amount in Vodafone Cash history, the merchant accepts the payment in Review. Only the resulting `CONFIRMED` state can trigger fulfillment.
+The status API and confirmation webhook include `paymentMethod`. A Vodafone Cash receipt that matches its checkout confirms immediately, exactly like InstaPay, and fires the same `payment.confirmed` webhook. A receipt for a different amount follows the merchant's tolerance policy: inside the configured tolerance or overpayment limit it confirms as `CONFIRMED` with `detectedAmountEgp` recorded, otherwise the checkout becomes `UNDERPAID` or `OVERPAID`, the `payment.underpaid` or `payment.overpaid` event fires, and the merchant confirms or rejects it in Review. Only a `CONFIRMED` state can trigger fulfillment.
+
+Each `transaction` object also carries `statusChangedAt`. Delivery is at-least-once and retries use the same `eventId`, but a retried event can arrive after a newer one for the same session, so compare `statusChangedAt` (or re-read the status endpoint) before acting, and treat `CONFIRMED` as final. The InstaPay detector reads notifications on the merchant's own phone, signed into the InstaPay account whose handle is configured in Checkout settings; the receiving account is guaranteed by that device, not by the notification text. `INSTAPAY_CONFIRM_AMOUNT_ONLY=false` sends amount-only matches to the review queue instead of confirming them.
 
 ### Checkout retries
 

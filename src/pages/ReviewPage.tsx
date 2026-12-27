@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { dateLocale } from '../utils/dateLocale';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import {
   CheckCircle2,
@@ -17,6 +19,7 @@ import {
   DollarSign,
   HelpCircle,
   SlidersHorizontal,
+  Link2,
   X,
   Copy,
   Search,
@@ -31,9 +34,11 @@ import {
   CreditCard,
   Calendar,
   TimerOff,
+  ChevronDown,
 } from 'lucide-react';
 import { isAuthenticationFailure, retryTransientRead, transactionsApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
+import { BRAND } from '../theme/brand';
 import { useTheme } from '../context/ThemeContext';
 
 interface ReviewPageProps {
@@ -86,7 +91,6 @@ type CaseType =
   | 'ALL'
   | 'UNDERPAID'
   | 'OVERPAID'
-  | 'PENDING_VERIFICATION'
   | 'LATE_PAYMENT'
   | 'HANDLE_MISMATCH'
   | 'DUPLICATE_SUSPECT'
@@ -98,7 +102,6 @@ function parseCaseTypeFromSubPath(sub?: string): CaseType {
   const clean = sub.toLowerCase().replace(/[-_]/g, '');
   if (clean.includes('underpaid')) return 'UNDERPAID';
   if (clean.includes('overpaid')) return 'OVERPAID';
-  if (clean === 'vodafone') return 'PENDING_VERIFICATION';
   if (clean.includes('late') || clean.includes('expired')) return 'LATE_PAYMENT';
   if (clean.includes('handle') || clean.includes('sender')) return 'HANDLE_MISMATCH';
   if (clean.includes('dup')) return 'DUPLICATE_SUSPECT';
@@ -113,8 +116,6 @@ function subPathFromCaseType(caseType: CaseType): string {
       return 'underpaid';
     case 'OVERPAID':
       return 'overpaid';
-    case 'PENDING_VERIFICATION':
-      return 'vodafone';
     case 'LATE_PAYMENT':
       return 'late';
     case 'HANDLE_MISMATCH':
@@ -135,9 +136,13 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
   const { isDark } = useTheme();
 
   const [mismatched, setMismatched] = useState<any[]>([]);
+  const [openCheckouts, setOpenCheckouts] = useState<any[]>([]);
+  const [attachFor, setAttachFor] = useState<any | null>(null);
+  const [attachSession, setAttachSession] = useState('');
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
   const [underpaid, setUnderpaid] = useState<any[]>([]);
   const [overpaid, setOverpaid] = useState<any[]>([]);
-  const [pendingVerification, setPendingVerification] = useState<any[]>([]);
   const [latePayments, setLatePayments] = useState<any[]>([]);
   const [expiredCheckouts, setExpiredCheckouts] = useState<any[]>([]);
   const [handleMismatch, setHandleMismatch] = useState<any[]>([]);
@@ -160,6 +165,47 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     onSubPathChange?.(subPathFromCaseType(caseType));
   };
 
+  // Preselect the checkout whose amount matches the payment exactly, so the
+  // common case is one tap plus a confirmation.
+  const suggestCheckoutFor = (payment: any): string => {
+    const exact = openCheckouts.find(
+      (row) => Math.round(Number(row.amountEgp) * 100) === Math.round(Number(payment.amountEgp) * 100)
+    );
+    return exact?.sessionId || openCheckouts[0]?.sessionId || '';
+  };
+
+  const attachPayment = async (payment: any) => {
+    if (!attachSession) return;
+    setAttachBusy(true);
+    setAttachError(null);
+    try {
+      const res = await transactionsApi.attachReviewItem(payment.id, attachSession);
+      if (res?.ok) {
+        if (showToast) {
+          showToast(
+            'success',
+            isRtl
+              ? 'تم ربط الدفعة بالطلب وتأكيده'
+              : res.settledExpiredCheckout
+                ? 'Payment attached and the expired checkout was settled'
+                : 'Payment attached and the checkout confirmed'
+          );
+        }
+        setAttachFor(null);
+        setAttachSession('');
+        fetchQueue();
+      } else {
+        setAttachError(res?.error || (isRtl ? 'تعذّر ربط الدفعة' : 'Could not attach the payment'));
+      }
+    } catch (err: any) {
+      setAttachError(
+        err?.response?.data?.error || (isRtl ? 'تعذّر ربط الدفعة' : 'Could not attach the payment')
+      );
+    } finally {
+      setAttachBusy(false);
+    }
+  };
+
   const copyText = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -177,9 +223,9 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       const data = await retryTransientRead(() => transactionsApi.getReviewQueue());
       if (data.ok && data.reviewQueue) {
         setMismatched(data.reviewQueue.mismatched || []);
+        setOpenCheckouts(data.reviewQueue.openCheckouts || []);
         setUnderpaid(data.reviewQueue.underpaid || []);
         setOverpaid(data.reviewQueue.overpaid || []);
-        setPendingVerification(data.reviewQueue.pendingVerification || []);
         setLatePayments(data.reviewQueue.latePayments || []);
         setExpiredCheckouts(data.reviewQueue.expiredCheckouts || []);
         setHandleMismatch(data.reviewQueue.handleMismatch || []);
@@ -208,7 +254,6 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     mismatched.length +
     underpaid.length +
     overpaid.length +
-    pendingVerification.length +
     latePayments.length +
     handleMismatch.length +
     duplicateSuspect.length +
@@ -244,7 +289,6 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
   // Filtered lists
   const filteredUnderpaid = useMemo(() => underpaid.filter(matchesSearch), [underpaid, searchQuery]);
   const filteredOverpaid = useMemo(() => overpaid.filter(matchesSearch), [overpaid, searchQuery]);
-  const filteredVerification = useMemo(() => pendingVerification.filter(matchesSearch), [pendingVerification, searchQuery]);
   const filteredLate = useMemo(() => lateAndExpiredList.filter(matchesSearch), [lateAndExpiredList, searchQuery]);
   const filteredHandle = useMemo(() => handleMismatch.filter(matchesSearch), [handleMismatch, searchQuery]);
   const filteredDuplicate = useMemo(() => duplicateSuspect.filter(matchesSearch), [duplicateSuspect, searchQuery]);
@@ -258,8 +302,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     (activeTab === 'ALL' || activeTab === 'HIGH_VALUE_REVIEW' ? filteredRisk.length : 0) +
     (activeTab === 'ALL' || activeTab === 'UNMATCHED' ? filteredMismatched.length : 0) +
     (activeTab === 'ALL' || activeTab === 'UNDERPAID' ? filteredUnderpaid.length : 0) +
-    (activeTab === 'ALL' || activeTab === 'OVERPAID' ? filteredOverpaid.length : 0) +
-    (activeTab === 'ALL' || activeTab === 'PENDING_VERIFICATION' ? filteredVerification.length : 0);
+    (activeTab === 'ALL' || activeTab === 'OVERPAID' ? filteredOverpaid.length : 0);
 
   // Handler for Confirm / Accept
   const handleConfirmSession = (item: any, caseTitle: string) => {
@@ -296,8 +339,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       if (
         window.confirm(
           walletCheck ?? (isRtl
-            ? `تأكيد الجلسة ${item.sessionId} بمبلغ ${detected.toFixed(2)} EGP؟`
-            : `Confirm session ${item.sessionId} for ${detected.toFixed(2)} EGP?`)
+            ? `تأكيد الجلسة ${item.sessionId} بمبلغ ${formatMoney(detected, isRtl)}؟`
+            : `Confirm session ${item.sessionId} for ${formatMoney(detected, isRtl)}?`)
         )
       ) {
         void executeConfirm();
@@ -308,8 +351,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
     showConfirm({
       title: isRtl ? `تأكيد المعاملة (${caseTitle})` : `Accept & Confirm (${caseTitle})`,
       message: walletCheck ?? (isRtl
-        ? `هل أنت متأكد من رغبتك في اعتماد الجلسة ${item.sessionId} كمؤكدة بمبلغ ${detected.toFixed(2)} EGP؟ سيتم إتمام الطلب وتفعيل إشعار الويب هوك الخاص بك.`
-        : `Are you sure you want to mark session ${item.sessionId} as CONFIRMED for ${detected.toFixed(2)} EGP? This will complete the order and trigger your webhook callback.`),
+        ? `هل أنت متأكد من رغبتك في اعتماد الجلسة ${item.sessionId} كمؤكدة بمبلغ ${formatMoney(detected, isRtl)}؟ سيتم إتمام الطلب وتفعيل إشعار الويب هوك الخاص بك.`
+        : `Are you sure you want to mark session ${item.sessionId} as CONFIRMED for ${formatMoney(detected, isRtl)}? This will complete the order and trigger your webhook callback.`),
       confirmLabel: isRtl ? 'قبول وتأكيد' : 'Accept & Confirm',
       cancelLabel: isRtl ? 'إلغاء' : 'Cancel',
       variant: 'warning',
@@ -460,21 +503,9 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       cardTitleAr: 'مبالغ زائدة',
       count: overpaid.length,
       icon: TrendingUp,
-      color: '#10b981',
+      color: BRAND.accent,
       lightBg: '#ecfdf5',
       darkBg: 'rgba(16, 185, 129, 0.15)',
-    },
-    {
-      type: 'PENDING_VERIFICATION' as CaseType,
-      labelEn: 'Vodafone Cash',
-      labelAr: 'فودافون كاش',
-      cardTitleEn: 'Vodafone Cash review',
-      cardTitleAr: 'مراجعة فودافون كاش',
-      count: pendingVerification.length,
-      icon: AlertCircle,
-      color: '#d97706',
-      lightBg: '#fffbeb',
-      darkBg: 'rgba(217, 119, 6, 0.15)',
     },
   ];
 
@@ -596,7 +627,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
           </div>
 
           {/* Card Body */}
-          <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1 }}>
+          <div style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: '9px', flex: 1 }}>
             {/* Session ID & Clean Note / Category */}
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
@@ -622,7 +653,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                       border: 'none',
                       padding: '2px',
                       cursor: 'pointer',
-                      color: isSessCopied ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
+                      color: isSessCopied ? BRAND.accent : (isDark ? '#64748b' : '#94a3b8'),
                       display: 'inline-flex',
                       alignItems: 'center',
                     }}
@@ -686,7 +717,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 </div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: isDark ? '#f8fafc' : '#0f172a', marginTop: '2px', fontFamily: 'monospace' }}>
                   {Number(item.amountEgp || 0).toFixed(2)}{' '}
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#f59e0b' }}>EGP</span>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#f59e0b' }}>{currencyLabel(isRtl)}</span>
                 </div>
               </div>
 
@@ -698,14 +729,15 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '3px' }}>
                   <User size={13} style={{ color: isDark ? '#94a3b8' : '#64748b', flexShrink: 0 }} />
                   <span
+                    dir="ltr"
                     style={{
                       fontFamily: 'monospace',
                       fontSize: '12.5px',
                       fontWeight: 700,
                       color: isDark ? '#cbd5e1' : '#334155',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
+                      unicodeBidi: 'isolate',
                       whiteSpace: 'nowrap',
+                      textAlign: 'start',
                     }}
                     title={item.senderHandle}
                   >
@@ -721,7 +753,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                         border: 'none',
                         padding: '1px',
                         cursor: 'pointer',
-                        color: isSenderCopied ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
+                        color: isSenderCopied ? BRAND.accent : (isDark ? '#64748b' : '#94a3b8'),
                         display: 'inline-flex',
                         alignItems: 'center',
                         flexShrink: 0,
@@ -796,7 +828,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                     fontWeight: 600,
                     backgroundColor: isDark ? 'rgba(51, 65, 85, 0.4)' : '#f1f5f9',
                     border: isDark ? '1px solid rgba(71, 85, 105, 0.4)' : '1px solid #cbd5e1',
-                    color: isLinkCopied ? '#10b981' : (isDark ? '#cbd5e1' : '#475569'),
+                    color: isLinkCopied ? BRAND.accent : (isDark ? '#cbd5e1' : '#475569'),
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
                   }}
@@ -852,7 +884,22 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
       .trim();
 
     const expectedHandle = expectedHandleMatch ? expectedHandleMatch[1].trim() : null;
-    const dupNote = dupNoteMatch ? dupNoteMatch[0].replace(/[()]/g, '').trim() : null;
+    const dupNoteRaw = dupNoteMatch ? dupNoteMatch[0].replace(/[()]/g, '').trim() : null;
+    // The duplicate warning is prose the gateway writes into the checkout note,
+    // so it arrives in English. Render the known shape in Arabic instead.
+    const localizeDuration = (value: string) => {
+      const minutes = value.match(/^(\d+)\s*m$/i);
+      if (minutes) return isRtl ? `${minutes[1]} دقائق` : value;
+      const hours = value.match(/^(\d+)\s*h$/i);
+      if (hours) return isRtl ? `${hours[1]} ساعة` : value;
+      return value;
+    };
+    const dupNote = dupNoteRaw && isRtl
+      ? (() => {
+          const shape = dupNoteRaw.match(/^Duplicate transfer (.+?) apart$/i);
+          return shape ? `تحويل مكرر بفارق ${localizeDuration(shape[1])}` : dupNoteRaw;
+        })()
+      : dupNoteRaw;
 
     return (
       <div
@@ -874,7 +921,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
         {/* Card Header: Type Badge, Index, Session ID, Relative Time */}
         <div
           style={{
-            padding: '14px 16px',
+            padding: '9px 13px',
             borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #f1f5f9',
             display: 'flex',
             alignItems: 'center',
@@ -938,296 +985,119 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
           </div>
         </div>
 
-        {/* Card Body */}
-        <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1 }}>
-          {/* Session ID & Clean Order Name */}
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8', fontWeight: 600 }}>SESSION:</span>
-                <span
-                  style={{
-                    fontFamily: 'monospace',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    color: isDark ? '#38bdf8' : '#0284c7',
-                    wordBreak: 'break-all',
-                  }}
-                >
-                  {item.sessionId}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyText(item.sessionId, `sess-${item.sessionId}`)}
-                  title="Copy Session ID"
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    color: copiedId === `sess-${item.sessionId}` ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
-                >
-                  {copiedId === `sess-${item.sessionId}` ? <Check size={12} /> : <Copy size={12} />}
-                </button>
-              </div>
-
-              {cleanNote && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    marginTop: '4px',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    color: isDark ? '#f1f5f9' : '#1e293b',
-                  }}
-                >
-                  <ShoppingBag size={13} color={isDark ? '#94a3b8' : '#64748b'} />
-                  <span>{cleanNote}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Sleek Financial Comparison Widget */}
-          <div
-            style={{
-              borderRadius: '12px',
-              padding: '12px 14px',
-              backgroundColor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
-              border: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              flexWrap: 'wrap',
-            }}
-          >
-            {/* Expected Amount */}
-            <div>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                {isRtl ? 'المطلوب' : 'Expected'}
-              </div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: isDark ? '#f8fafc' : '#0f172a', marginTop: '2px', fontFamily: 'monospace' }}>
-                {expected.toFixed(2)}{' '}
-                <span style={{ fontSize: '10px', fontWeight: 600, color: isDark ? '#94a3b8' : '#64748b' }}>EGP</span>
-              </div>
-            </div>
-
-            {/* Transfer Direction Arrow */}
-            <div style={{ color: isDark ? '#475569' : '#cbd5e1', display: 'flex', alignItems: 'center' }}>
-              <ArrowRight size={16} />
-            </div>
-
-            {/* Transferred Amount */}
-            <div>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                {isRtl ? 'المحول فعلياً' : 'Transferred'}
-              </div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#10b981', marginTop: '2px', fontFamily: 'monospace' }}>
-                {detected.toFixed(2)}{' '}
-                <span style={{ fontSize: '10px', fontWeight: 600, color: '#10b981' }}>EGP</span>
-              </div>
-            </div>
-
-            {/* Variance Pill */}
-            <div style={{ marginInlineStart: 'auto' }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '4px 9px',
-                  borderRadius: '7px',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  backgroundColor:
-                    diff === 0
-                      ? isDark
-                        ? 'rgba(100, 116, 139, 0.15)'
-                        : '#f1f5f9'
-                      : diff > 0
-                      ? isDark
-                        ? 'rgba(16, 185, 129, 0.15)'
-                        : '#d1fae5'
-                      : isDark
-                      ? 'rgba(239, 68, 68, 0.15)'
-                      : '#fee2e2',
-                  color:
-                    diff === 0
-                      ? isDark
-                        ? '#94a3b8'
-                        : '#64748b'
-                      : diff > 0
-                      ? '#10b981'
-                      : '#ef4444',
-                  border:
-                    diff === 0
-                      ? isDark
-                        ? '1px solid rgba(100, 116, 139, 0.3)'
-                        : '1px solid #cbd5e1'
-                      : diff > 0
-                      ? isDark
-                        ? '1px solid rgba(16, 185, 129, 0.3)'
-                        : '1px solid #a7f3d0'
-                      : isDark
-                      ? '1px solid rgba(239, 68, 68, 0.3)'
-                      : '1px solid #fca5a5',
-                }}
+        {/* Card Body: two lines. Everything a decision needs (amounts, sender,
+            reference, age) stays on the face; the long "why" sits behind the
+            disclosure on the second line. */}
+        <div style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+              <span style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#64748b' : '#94a3b8', letterSpacing: '0.03em' }}>SESSION</span>
+              <span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, color: isDark ? '#38bdf8' : '#0284c7', overflowWrap: 'anywhere' }}>{item.sessionId}</span>
+              <button
+                type="button"
+                onClick={() => copyText(item.sessionId, `sess-${item.sessionId}`)}
+                title={isRtl ? 'نسخ معرف الجلسة' : 'Copy Session ID'}
+                style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: copiedId === `sess-${item.sessionId}` ? BRAND.green : (isDark ? '#64748b' : '#94a3b8') }}
               >
-                {diff === 0 ? (
-                  <span>{isRtl ? 'مطابق تماماً' : 'Exact Match'}</span>
-                ) : diff > 0 ? (
-                  <span>+{diff.toFixed(2)} EGP {isRtl ? 'فائض' : 'Excess'}</span>
-                ) : (
-                  <span>-{Math.abs(diff).toFixed(2)} EGP {isRtl ? 'عجز' : 'Short'}</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Anomaly Context Callout (The "Why is this flagged" widget) */}
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: '10px',
-              backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f1f5f9',
-              borderInlineStart: `3px solid ${cfg.badgeColor}`,
-              fontSize: '11.5px',
-              color: isDark ? '#cbd5e1' : '#334155',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: cfg.badgeColor }}>
-              <Info size={13} />
-              <span>{isRtl ? cfg.caseTitle : cfg.caseTitle}</span>
-            </div>
-            <div style={{ lineHeight: 1.4 }}>
-              {isRtl ? cfg.explanationAr : cfg.explanationEn}
+                {copiedId === `sess-${item.sessionId}` ? <Check size={11} /> : <Copy size={11} />}
+              </button>
             </div>
 
-            {/* Context comparison for Handle Mismatch */}
-            {expectedHandle && (
-              <div
+            {cleanNote && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: isDark ? '#e2e8f0' : '#1e293b', minWidth: 0 }}>
+                <ShoppingBag size={12} color={isDark ? '#94a3b8' : '#64748b'} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cleanNote}</span>
+              </span>
+            )}
+
+            {item.productCategory && (
+              <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '1px 7px', borderRadius: '6px', backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#f0f9ff', color: isDark ? '#38bdf8' : '#0284c7', border: isDark ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid #bae6fd' }}>
+                {item.productCategory === 'PRODUCT_ORDER' ? (isRtl ? 'طلب منتجات' : 'Product Order') : item.productCategory}
+              </span>
+            )}
+
+            <div style={{ marginInlineStart: 'auto', display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>{isRtl ? 'المطلوب' : 'Expected'}</span>
+              <strong style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: 800, color: isDark ? '#f8fafc' : '#0f172a' }}>{formatMoney(expected, isRtl)}</strong>
+              <ArrowRight size={12} color={isDark ? '#475569' : '#cbd5e1'} />
+              <strong style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: 800, color: BRAND.accent }}>{formatMoney(detected, isRtl)}</strong>
+              <span
                 style={{
-                  marginTop: '4px',
-                  padding: '6px 8px',
+                  padding: '2px 7px',
                   borderRadius: '6px',
-                  backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.7)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  flexWrap: 'wrap',
-                  fontSize: '11px',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  backgroundColor: diff === 0 ? (isDark ? 'rgba(100, 116, 139, 0.15)' : '#f1f5f9') : diff > 0 ? (isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5') : (isDark ? 'rgba(239, 68, 68, 0.15)' : '#fee2e2'),
+                  color: diff === 0 ? (isDark ? '#94a3b8' : '#64748b') : diff > 0 ? BRAND.accent : '#ef4444',
+                  border: diff === 0 ? (isDark ? '1px solid rgba(100, 116, 139, 0.3)' : '1px solid #cbd5e1') : diff > 0 ? (isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0') : (isDark ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid #fca5a5'),
                 }}
               >
-                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'المطلوب:' : 'Expected:'}</span>
-                <strong style={{ fontFamily: 'monospace', color: isDark ? '#cbd5e1' : '#334155' }}>
-                  {expectedHandle}
-                </strong>
-                <ArrowRight size={11} color={isDark ? '#64748b' : '#94a3b8'} />
-                <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'المرسل الفعلي:' : 'Actual:'}</span>
-                <strong style={{ fontFamily: 'monospace', color: '#0ea5e9' }}>
-                  {item.senderHandle}
-                </strong>
-              </div>
-            )}
-
-            {/* Context callout for Duplicate transfer */}
-            {dupNote && (
-              <div
-                style={{
-                  marginTop: '4px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: '#f59e0b',
-                }}
-              >
-                ⚠️ {dupNote}
-              </div>
-            )}
+                {diff === 0 ? (isRtl ? 'مطابق تماماً' : 'Exact Match') : diff > 0 ? `+${formatMoney(diff, isRtl)}` : `-${formatMoney(Math.abs(diff), isRtl)}`}
+              </span>
+            </div>
           </div>
 
-          {/* Payer & Reference Details */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              fontSize: '11.5px',
-              color: isDark ? '#94a3b8' : '#64748b',
-              flexWrap: 'wrap',
-              paddingTop: '4px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-              <User size={12} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: isDark ? '#94a3b8' : '#64748b' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+              <User size={11} />
               <span>{isRtl ? 'المرسل:' : 'From:'}</span>
-              <strong style={{ fontFamily: 'monospace', color: isDark ? '#f8fafc' : '#0f172a' }}>
-                {item.senderHandle || '—'}
-              </strong>
+              <strong style={{ fontFamily: 'monospace', color: isDark ? '#f8fafc' : '#0f172a', overflowWrap: 'anywhere' }}>{item.senderHandle || '—'}</strong>
               {item.senderHandle && (
                 <button
                   type="button"
                   onClick={() => copyText(item.senderHandle, `sender-${item.id}`)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: '1px',
-                    cursor: 'pointer',
-                    color: copiedId === `sender-${item.id}` ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
+                  title={isRtl ? 'نسخ الحساب' : 'Copy Handle'}
+                  style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: copiedId === `sender-${item.id}` ? BRAND.green : (isDark ? '#64748b' : '#94a3b8') }}
                 >
                   {copiedId === `sender-${item.id}` ? <Check size={11} /> : <Copy size={11} />}
                 </button>
               )}
-            </div>
+            </span>
 
             {item.paymentMethod === 'VODAFONE_CASH' && item.recipientHandle && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <span>{isRtl ? 'المحفظة المستلمة' : 'Receiving wallet'}</span>
                 <strong dir="ltr" style={{ fontFamily: 'monospace' }}>{item.recipientHandle}</strong>
-              </div>
+              </span>
             )}
+
             {item.detectedRef && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span style={{ fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8' }}>REF:</span>
-                <span
-                  style={{
-                    fontFamily: 'monospace',
-                    fontWeight: 700,
-                    color: '#10b981',
-                    fontSize: '11px',
-                  }}
-                >
-                  #{item.detectedRef}
-                </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                <span>REF:</span>
+                <strong style={{ fontFamily: 'monospace', color: BRAND.accent }}>#{item.detectedRef}</strong>
                 <button
                   type="button"
                   onClick={() => copyText(item.detectedRef, `ref-${item.id}`)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: '1px',
-                    cursor: 'pointer',
-                    color: copiedId === `ref-${item.id}` ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
+                  title={isRtl ? 'نسخ المرجع' : 'Copy reference'}
+                  style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: copiedId === `ref-${item.id}` ? BRAND.green : (isDark ? '#64748b' : '#94a3b8') }}
                 >
                   {copiedId === `ref-${item.id}` ? <Check size={11} /> : <Copy size={11} />}
                 </button>
-              </div>
+              </span>
             )}
+
+            <details style={{ marginInlineStart: 'auto', maxWidth: '100%' }}>
+              <summary style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', listStyle: 'none', fontSize: '11px', fontWeight: 700, color: cfg.badgeColor }}>
+                <Info size={11} />
+                <span>{cfg.caseTitle}</span>
+                <ChevronDown size={11} />
+              </summary>
+              <div style={{ marginTop: '6px', maxWidth: '520px', fontSize: '11px', lineHeight: 1.45, color: isDark ? '#cbd5e1' : '#334155' }}>
+                <div>{isRtl ? cfg.explanationAr : cfg.explanationEn}</div>
+                {expectedHandle && (
+                  <div style={{ marginTop: '5px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span>{isRtl ? 'المطلوب:' : 'Expected:'}</span>
+                    <strong style={{ fontFamily: 'monospace' }}>{expectedHandle}</strong>
+                    <ArrowRight size={10} />
+                    <span>{isRtl ? 'المرسل الفعلي:' : 'Actual:'}</span>
+                    <strong style={{ fontFamily: 'monospace', color: '#0ea5e9' }}>{item.senderHandle}</strong>
+                  </div>
+                )}
+                {dupNote && (
+                  <div style={{ marginTop: '5px', fontWeight: 600, color: '#f59e0b' }}>⚠️ {dupNote}</div>
+                )}
+              </div>
+            </details>
           </div>
         </div>
 
@@ -1250,7 +1120,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               flex: 2,
               minHeight: '40px',
               padding: '8px 16px',
-              backgroundColor: '#10b981',
+              backgroundColor: BRAND.green,
               color: 'white',
               border: 'none',
               borderRadius: '10px',
@@ -1330,7 +1200,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               borderRadius: '12px',
               background: totalPending > 0
                 ? 'linear-gradient(135deg, #f59e0b, #ef4444)'
-                : 'linear-gradient(135deg, #10b981, #06b6d4)',
+                : `linear-gradient(135deg, ${BRAND.green}, #06b6d4)`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1374,7 +1244,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                       : isDark
                       ? 'rgba(16, 185, 129, 0.18)'
                       : '#d1fae5',
-                  color: totalPending > 0 ? '#ea580c' : '#10b981',
+                  color: totalPending > 0 ? '#ea580c' : BRAND.accent,
                   fontSize: '11.5px',
                   fontWeight: 700,
                   borderRadius: '7px',
@@ -1439,7 +1309,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 transition: 'all 0.15s ease',
               }}
             >
-              <Sliders size={13} color="#10b981" />
+              <Sliders size={13} color={BRAND.green} />
               <span>{isRtl ? 'قواعد السماحية' : 'Precision Rules'}</span>
             </button>
           )}
@@ -1470,73 +1340,49 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
         </div>
       </div>
 
-      {/* ─── Compact KPI Stat Strip (All 8 Review Cases) ─── */}
-      <div
-        className="review-stats-strip"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '12px',
-          marginBottom: '20px',
-        }}
-      >
+      {/* ─── Case filters: one row, each chip filters and carries its count ─── */}
+      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '14px' }}>
         {categories.map((cat) => {
           const isActive = activeTab === cat.type;
           const Icon = cat.icon;
           return (
-            <div
+            <button
               key={cat.type}
+              type="button"
               onClick={() => handleTabClick(cat.type)}
               style={{
-                padding: '14px 16px',
-                borderRadius: '14px',
-                backgroundColor: isDark ? '#111827' : '#ffffff',
-                border: isActive
-                  ? `1px solid ${cat.color}`
-                  : (isDark ? '1px solid rgba(51, 65, 85, 0.45)' : '1px solid #e2e8f0'),
-                boxShadow: isActive
-                  ? `0 0 0 1px ${cat.color}, 0 4px 14px ${cat.color}26`
-                  : '0 2px 8px rgba(0,0,0,0.04)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 11px',
+                borderRadius: '999px',
+                fontSize: '12px',
+                fontWeight: isActive ? 700 : 500,
                 cursor: 'pointer',
                 transition: 'all 0.2s ease',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
+                backgroundColor: isActive
+                  ? (isDark ? cat.darkBg : cat.lightBg)
+                  : 'transparent',
+                border: `1px solid ${isActive ? cat.color : (isDark ? 'rgba(51, 65, 85, 0.5)' : '#e2e8f0')}`,
+                color: isActive ? cat.color : textSecondary,
               }}
             >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {isRtl ? cat.cardTitleAr : cat.cardTitleEn}
-                </div>
-                <div
-                  style={{
-                    fontSize: '20px',
-                    fontWeight: 800,
-                    color: cat.type === 'ALL' ? textPrimary : cat.color,
-                    marginTop: '2px',
-                    fontFamily: 'monospace',
-                  }}
-                >
-                  {cat.count}
-                </div>
-              </div>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '10px',
-                  backgroundColor: isDark ? cat.darkBg : cat.lightBg,
-                  color: cat.color,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon size={18} />
-              </div>
-            </div>
+              <Icon size={13} color={isActive ? cat.color : textSecondary} />
+              <span>{isRtl ? cat.labelAr : cat.labelEn}</span>
+              <span style={{
+                padding: '0 5px',
+                borderRadius: '5px',
+                fontSize: '10.5px',
+                fontWeight: 800,
+                fontFamily: 'monospace',
+                backgroundColor: isActive
+                  ? (isDark ? cat.darkBg : cat.lightBg)
+                  : (isDark ? '#1e293b' : '#f1f5f9'),
+                color: isActive ? cat.color : textSecondary,
+              }}>
+                {cat.count}
+              </span>
+            </button>
           );
         })}
       </div>
@@ -1553,80 +1399,6 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
           flexWrap: 'wrap',
         }}
       >
-        {/* Active Category Indicator (No Duplicate Pills) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            flexWrap: 'wrap',
-          }}
-        >
-          {(() => {
-            const activeCat = categories.find((c) => c.type === activeTab) || categories[0];
-            const ActiveIcon = activeCat.icon;
-            return (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '7px 12px',
-                  borderRadius: '10px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  backgroundColor: isDark ? '#1e293b' : '#ffffff',
-                  color: textPrimary,
-                  border: `1px solid ${activeCat.color}66`,
-                }}
-              >
-                <ActiveIcon size={13} color={activeCat.color} />
-                <span style={{ color: textSecondary, fontWeight: 500 }}>
-                  {isRtl ? 'عرض:' : 'Showing:'}
-                </span>
-                <span style={{ color: activeCat.color }}>
-                  {isRtl ? activeCat.labelAr : activeCat.labelEn}
-                </span>
-                <span
-                  style={{
-                    padding: '1px 6px',
-                    borderRadius: '6px',
-                    fontSize: '10.5px',
-                    fontWeight: 800,
-                    backgroundColor: isDark ? activeCat.darkBg : activeCat.lightBg,
-                    color: activeCat.color,
-                  }}
-                >
-                  {activeCat.count}
-                </span>
-              </div>
-            );
-          })()}
-
-          {activeTab !== 'ALL' && (
-            <button
-              type="button"
-              onClick={() => handleTabClick('ALL')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '7px 11px',
-                borderRadius: '10px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : '#eff6ff',
-                color: '#3b82f6',
-                border: '1px solid rgba(59, 130, 246, 0.3)',
-              }}
-            >
-              <X size={12} />
-              <span>{isRtl ? 'إظهار جميع الحالات' : 'Reset Filter'}</span>
-            </button>
-          )}
-        </div>
-
         {/* Quick Search Input */}
         <div
           className="review-search-box"
@@ -1704,7 +1476,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
             border: isDark ? '1px solid rgba(51, 65, 85, 0.5)' : '1px solid #e2e8f0',
           }}
         >
-          <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 12px auto', color: '#10b981' }} />
+          <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 12px auto', color: BRAND.accent }} />
           <div style={{ fontWeight: 600 }}>{isRtl ? 'جاري تحميل قائمة المراجعة...' : 'Loading review queue...'}</div>
         </div>
       ) : totalPending === 0 && !((activeTab === 'ALL' || activeTab === 'LATE_PAYMENT') && expiredCheckouts.length > 0) ? (
@@ -1728,7 +1500,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 16px',
-              color: '#10b981',
+              color: BRAND.accent,
             }}
           >
             <CheckCircle2 size={36} />
@@ -1750,7 +1522,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 alignItems: 'center',
                 gap: '6px',
                 padding: '9px 18px',
-                backgroundColor: '#10b981',
+                backgroundColor: BRAND.green,
                 color: 'white',
                 border: 'none',
                 borderRadius: '10px',
@@ -1851,7 +1623,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredLate.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'LATE PAYMENT',
+                    badgeText: isRtl ? 'دفع متأخر' : 'LATE PAYMENT',
                     badgeColor: '#a855f7',
                     badgeBg: isDark ? 'rgba(168, 85, 247, 0.15)' : '#faf5ff',
                     badgeBorder: isDark ? 'rgba(168, 85, 247, 0.3)' : '#e9d5ff',
@@ -1893,7 +1665,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredHandle.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'SENDER MISMATCH',
+                    badgeText: isRtl ? 'حساب مرسل مختلف' : 'SENDER MISMATCH',
                     badgeColor: '#0ea5e9',
                     badgeBg: isDark ? 'rgba(14, 165, 233, 0.15)' : '#f0f9ff',
                     badgeBorder: isDark ? 'rgba(14, 165, 233, 0.3)' : '#bae6fd',
@@ -1935,7 +1707,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredDuplicate.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'DUPLICATE SUSPECT',
+                    badgeText: isRtl ? 'تكرار مشتبه' : 'DUPLICATE SUSPECT',
                     badgeColor: '#f59e0b',
                     badgeBg: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7',
                     badgeBorder: isDark ? 'rgba(245, 158, 11, 0.3)' : '#fde68a',
@@ -1977,7 +1749,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredRisk.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'HIGH VALUE REVIEW',
+                    badgeText: isRtl ? 'مبلغ كبير للمراجعة' : 'HIGH VALUE REVIEW',
                     badgeColor: '#ec4899',
                     badgeBg: isDark ? 'rgba(236, 72, 153, 0.15)' : '#fdf2f8',
                     badgeBorder: isDark ? 'rgba(236, 72, 153, 0.3)' : '#fbcfe8',
@@ -2019,7 +1791,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredUnderpaid.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'UNDERPAID',
+                    badgeText: isRtl ? 'مبلغ ناقص' : 'UNDERPAID',
                     badgeColor: '#f97316',
                     badgeBg: isDark ? 'rgba(249, 115, 22, 0.15)' : '#fff7ed',
                     badgeBorder: isDark ? 'rgba(249, 115, 22, 0.3)' : '#fed7aa',
@@ -2039,7 +1811,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
           {(activeTab === 'ALL' || activeTab === 'OVERPAID') && filteredOverpaid.length > 0 && (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-                <TrendingUp size={16} color="#10b981" />
+                <TrendingUp size={16} color={BRAND.green} />
                 <h3 style={{ fontSize: '15px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                   {isRtl ? 'مدفوعات بمبلغ زائد عن المطلوب' : 'Overpaid Checkouts'}
                 </h3>
@@ -2050,7 +1822,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                     fontSize: '11px',
                     fontWeight: 700,
                     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5',
-                    color: '#10b981',
+                    color: BRAND.accent,
                     border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
                   }}
                 >
@@ -2061,8 +1833,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               <div className="review-cards-grid">
                 {filteredOverpaid.map((item, index) =>
                   renderTransactionCard(item, index, {
-                    badgeText: 'OVERPAID',
-                    badgeColor: '#10b981',
+                    badgeText: isRtl ? 'مبلغ زائد' : 'OVERPAID',
+                    badgeColor: BRAND.green,
                     badgeBg: isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5',
                     badgeBorder: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
                     actionLabel: isRtl ? 'قبول وإضافة الفائض' : 'Accept & Credit',
@@ -2073,28 +1845,6 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                     explanationAr: 'قام المشتري بتحويل مبلغ أكبر من قيمة الطلب.',
                   })
                 )}
-              </div>
-            </div>
-          )}
-
-          {(activeTab === 'ALL' || activeTab === 'PENDING_VERIFICATION') && filteredVerification.length > 0 && (
-            <div>
-              <h3 style={{ fontSize: '15px', fontWeight: 800, color: textPrimary }}>
-                {isRtl ? 'تحويلات فودافون كاش بانتظار التحقق' : 'Vodafone Cash transfers awaiting verification'}
-              </h3>
-              <div className="review-cards-grid">
-                {filteredVerification.map((item, index) => renderTransactionCard(item, index, {
-                  badgeText: 'VODAFONE CASH',
-                  badgeColor: '#d97706',
-                  badgeBg: isDark ? 'rgba(217, 119, 6, 0.15)' : '#fffbeb',
-                  badgeBorder: '#fbbf24',
-                  actionLabel: isRtl ? 'تم التحقق — تأكيد الدفع' : 'Verified in wallet — confirm',
-                  actionIcon: <Check size={14} />,
-                  caseTitle: isRtl ? 'تحويل فودافون كاش' : 'Vodafone Cash transfer',
-                  icon: <AlertCircle size={12} />,
-                  explanationEn: 'Verify the reference and amount in your wallet history before confirming.',
-                  explanationAr: 'تحقق من رقم العملية والمبلغ في سجل محفظتك قبل التأكيد.',
-                }))}
               </div>
             </div>
           )}
@@ -2142,7 +1892,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                     {/* Header */}
                     <div
                       style={{
-                        padding: '14px 16px',
+                        padding: '9px 13px',
                         borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #f1f5f9',
                         display: 'flex',
                         alignItems: 'center',
@@ -2171,7 +1921,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                           <HelpCircle size={12} />
                           <span>{item.paymentMethod === 'VODAFONE_CASH'
                             ? (isRtl ? 'تحويل فودافون كاش غير مطابق' : 'UNMATCHED VODAFONE CASH')
-                            : 'ORPHAN TRANSFER'}</span>
+                            : (isRtl ? 'تحويل بدون طلب' : 'ORPHAN TRANSFER')}</span>
                         </span>
                         <PaymentMethodLogo method={item.paymentMethod} size={14} showLabel asPill isRtl={isRtl} />
                         <span style={{ fontSize: '11px', fontWeight: 700, color: isDark ? '#64748b' : '#94a3b8', fontFamily: 'monospace' }}>
@@ -2193,129 +1943,228 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                       </div>
                     </div>
 
-                    {/* Body */}
-                    <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1 }}>
-                      <div
-                        style={{
-                          borderRadius: '12px',
-                          padding: '12px 14px',
-                          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
-                          border: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase' }}>
-                            {isRtl ? 'المبلغ المستلم' : 'Amount Received'}
-                          </div>
-                          <div style={{ fontSize: '18px', fontWeight: 800, color: '#10b981', marginTop: '2px', fontFamily: 'monospace' }}>
-                            {Number(item.amountEgp).toFixed(2)}{' '}
-                            <span style={{ fontSize: '10px', fontWeight: 600 }}>EGP</span>
-                          </div>
-                        </div>
-
+                    {/* Body: two lines - what arrived and whether it matched,
+                        then who sent it and how to look it up. */}
+                    <div style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '9px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                          {isRtl ? 'المبلغ المستلم' : 'Amount received'}
+                        </span>
+                        <strong style={{ fontSize: '15px', fontWeight: 800, color: BRAND.accent, fontFamily: 'monospace' }}>
+                          {formatMoney(Number(item.amountEgp), isRtl)}
+                        </strong>
                         <span
                           style={{
-                            padding: '4px 8px',
+                            padding: '2px 7px',
                             borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 700,
+                            fontSize: '10.5px',
+                            fontWeight: 800,
                             backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#fee2e2',
                             color: '#ef4444',
+                            border: isDark ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid #fca5a5',
                           }}
                         >
                           {isRtl ? 'غير مقترن بطلب' : 'No Order Match'}
                         </span>
                       </div>
 
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f1f5f9',
-                          borderInlineStart: '3px solid #ef4444',
-                          fontSize: '11.5px',
-                          color: isDark ? '#cbd5e1' : '#334155',
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        {isRtl
-                          ? 'تحويل بنكي وصل إلى حسابك بدون وجود جلسة دفع مفتوحة أو باركود سداد مسجل في النظام.'
-                          : 'Direct bank transfer was received on your account without an active checkout session or reference link.'}
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          fontSize: '11.5px',
-                          color: isDark ? '#94a3b8' : '#64748b',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          <User size={12} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: isDark ? '#94a3b8' : '#64748b' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+                          <User size={11} />
                           <span>{isRtl ? 'من:' : 'From:'}</span>
-                          <strong style={{ fontFamily: 'monospace', color: isDark ? '#f8fafc' : '#0f172a' }}>
+                          <strong style={{ fontFamily: 'monospace', color: isDark ? '#f8fafc' : '#0f172a', overflowWrap: 'anywhere' }}>
                             {item.senderHandle || '—'}
                           </strong>
                           {item.senderHandle && (
                             <button
                               type="button"
                               onClick={() => copyText(item.senderHandle, `unmatch-sender-${item.id}`)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: '1px',
-                                cursor: 'pointer',
-                                color: copiedId === `unmatch-sender-${item.id}` ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                              }}
+                              title={isRtl ? 'نسخ الحساب' : 'Copy handle'}
+                              style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: copiedId === `unmatch-sender-${item.id}` ? BRAND.green : (isDark ? '#64748b' : '#94a3b8') }}
                             >
                               {copiedId === `unmatch-sender-${item.id}` ? <Check size={11} /> : <Copy size={11} />}
                             </button>
                           )}
-                        </div>
+                        </span>
 
                         {item.reference && (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <span style={{ fontSize: '11px', color: isDark ? '#64748b' : '#94a3b8' }}>REF:</span>
-                            <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981', fontSize: '11px' }}>
-                              #{item.reference}
-                            </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <span>REF:</span>
+                            <strong style={{ fontFamily: 'monospace', color: BRAND.accent }}>#{item.reference}</strong>
                             <button
                               type="button"
                               onClick={() => copyText(item.reference, `unmatch-ref-${item.id}`)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: '1px',
-                                cursor: 'pointer',
-                                color: copiedId === `unmatch-ref-${item.id}` ? '#10b981' : (isDark ? '#64748b' : '#94a3b8'),
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                              }}
+                              title={isRtl ? 'نسخ المرجع' : 'Copy reference'}
+                              style={{ background: 'none', border: 'none', padding: '1px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: copiedId === `unmatch-ref-${item.id}` ? BRAND.green : (isDark ? '#64748b' : '#94a3b8') }}
                             >
                               {copiedId === `unmatch-ref-${item.id}` ? <Check size={11} /> : <Copy size={11} />}
                             </button>
-                          </div>
+                          </span>
                         )}
+
+                        <details style={{ marginInlineStart: 'auto', maxWidth: '100%' }}>
+                          <summary style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', listStyle: 'none', fontSize: '11px', fontWeight: 700, color: '#ef4444' }}>
+                            <HelpCircle size={11} />
+                            <span>{isRtl ? 'ليه الحالة دي ظاهرة؟' : 'Why this case'}</span>
+                            <ChevronDown size={11} />
+                          </summary>
+                          <div style={{ marginTop: '6px', maxWidth: '520px', fontSize: '11px', lineHeight: 1.45, color: isDark ? '#cbd5e1' : '#334155' }}>
+                            {isRtl
+                              ? 'تحويل بنكي وصل إلى حسابك بدون وجود جلسة دفع مفتوحة أو باركود سداد مسجل في النظام.'
+                              : 'Direct bank transfer was received on your account without an active checkout session or reference link.'}
+                          </div>
+                        </details>
                       </div>
                     </div>
 
                     {/* Action */}
                     <div
                       style={{
-                        padding: '12px 16px',
+                        padding: '9px 13px',
                         backgroundColor: isDark ? 'rgba(15, 23, 42, 0.4)' : '#fafafa',
                         borderTop: isDark ? '1px solid rgba(51, 65, 85, 0.35)' : '1px solid #f1f5f9',
                       }}
                     >
+                      {attachFor?.id === item.id ? (
+                        <div
+                          style={{
+                            display: 'grid',
+                            gap: '8px',
+                            marginBottom: '10px',
+                            padding: '12px',
+                            borderRadius: '10px',
+                            border: `1px solid ${isDark ? '#334155' : '#e2e8f0'}`,
+                            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.65)' : '#ffffff',
+                          }}
+                        >
+                          <div style={{ fontSize: '12px', fontWeight: 800, color: isDark ? '#e2e8f0' : '#0f172a' }}>
+                            {isRtl ? 'اربط هذه الدفعة بطلب مفتوح' : 'Attach this payment to an open checkout'}
+                          </div>
+                          <div style={{ fontSize: '11px', color: isDark ? '#94a3b8' : '#64748b' }}>
+                            {isRtl
+                              ? `الدفعة ${Number(item.amountEgp).toFixed(2)} جنيه من ${item.senderHandle}. اختر الطلب الذي تخصه.`
+                              : `Payment of ${formatMoney(Number(item.amountEgp), isRtl)} from ${item.senderHandle}. Choose the checkout it belongs to.`}
+                          </div>
+                          <select
+                            value={attachSession}
+                            onChange={(e) => { setAttachSession(e.target.value); setAttachError(null); }}
+                            style={{
+                              width: '100%',
+                              minHeight: '36px',
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              border: `1px solid ${isDark ? '#334155' : '#cbd5e1'}`,
+                              backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                              color: isDark ? '#e2e8f0' : '#0f172a',
+                              fontSize: '12px',
+                            }}
+                          >
+                            {openCheckouts.length === 0 && (
+                              <option value="">{isRtl ? 'لا يوجد طلب مفتوح' : 'No open checkout'}</option>
+                            )}
+                            {openCheckouts.map((row) => (
+                              <option key={row.sessionId} value={row.sessionId}>
+                                {isRtl
+                                  ? `${Number(row.amountEgp).toFixed(2)} جنيه · ${new Date(row.createdAt).toLocaleString('ar-EG')} · \u2066${String(row.sessionId).slice(0, 14)}\u2069`
+                                  : `${formatMoney(Number(row.amountEgp), isRtl)} · ${String(row.sessionId).slice(0, 14)} · ${new Date(row.createdAt).toLocaleString(dateLocale(isRtl))}`}
+                              </option>
+                            ))}
+                          </select>
+                          {(() => {
+                            const chosen = openCheckouts.find((row) => row.sessionId === attachSession);
+                            if (!chosen) return null;
+                            const diff = Math.round(Number(item.amountEgp) * 100) - Math.round(Number(chosen.amountEgp) * 100);
+                            return (
+                              <div style={{ fontSize: '11px', fontWeight: 700, color: diff === 0 ? BRAND.accent : (isDark ? '#fbbf24' : '#b45309') }}>
+                                {diff === 0
+                                  ? (isRtl ? 'المبلغ مطابق تمامًا وسيتم تأكيد الطلب' : 'Amount matches exactly; the checkout will be confirmed')
+                                  : (isRtl
+                                      ? `فرق ${(Math.abs(diff) / 100).toFixed(2)} جنيه، لن يتم الربط إلا داخل حدود التسامح`
+                                      : `${formatMoney((Math.abs(diff) / 100), isRtl)} difference; attaching only works within the merchant tolerance`)}
+                              </div>
+                            );
+                          })()}
+                          {attachError && (
+                            <div style={{ fontSize: '11px', fontWeight: 700, color: '#ef4444', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <AlertCircle size={12} /> {attachError}
+                            </div>
+                          )}
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              disabled={attachBusy || !attachSession}
+                              onClick={() => attachPayment(item)}
+                              style={{
+                                flex: 1,
+                                minHeight: '36px',
+                                padding: '8px 14px',
+                                backgroundColor: BRAND.green,
+                                color: '#022c22',
+                                border: 'none',
+                                borderRadius: '10px',
+                                fontSize: '12px',
+                                fontWeight: 800,
+                                cursor: attachBusy || !attachSession ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              {attachBusy ? <RefreshCw size={13} className="animate-spin" /> : <Check size={13} />}
+                              <span>{attachBusy ? (isRtl ? 'جارٍ الربط...' : 'Attaching...') : (isRtl ? 'تأكيد الربط والتأكيد' : 'Attach and confirm')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setAttachFor(null); setAttachSession(''); setAttachError(null); }}
+                              style={{
+                                padding: '8px 14px',
+                                backgroundColor: 'transparent',
+                                color: isDark ? '#cbd5e1' : '#475569',
+                                border: `1px solid ${isDark ? '#334155' : '#cbd5e1'}`,
+                                borderRadius: '10px',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {isRtl ? 'إلغاء' : 'Cancel'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={openCheckouts.length === 0}
+                          onClick={() => {
+                            setAttachFor(item);
+                            setAttachSession(suggestCheckoutFor(item));
+                            setAttachError(null);
+                          }}
+                          style={{
+                            width: '100%',
+                            minHeight: '38px',
+                            marginBottom: '8px',
+                            padding: '8px 14px',
+                            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
+                            color: isDark ? '#6ee7b7' : '#047857',
+                            border: `1px solid ${isDark ? 'rgba(16, 185, 129, 0.35)' : '#a7f3d0'}`,
+                            borderRadius: '10px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: openCheckouts.length === 0 ? 'not-allowed' : 'pointer',
+                            opacity: openCheckouts.length === 0 ? 0.6 : 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <Link2 size={13} />
+                          <span>{isRtl ? 'اربطه بطلب مفتوح' : 'Attach to an open checkout'}</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={async () => {

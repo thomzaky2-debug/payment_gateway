@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import type { CSSProperties } from 'react';
 import { adminApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { amountFilterError, exportAdminCsv, filterControlRecords, initialControlFilters, recordKey } from '../utils/adminControls';
 import type { AdminRecord, AdminScope } from '../utils/adminControls';
 import './AdminOperations.css';
+import { BRAND } from '../theme/brand';
 
 interface Props {
   merchants: AdminRecord[]; transactions: AdminRecord[]; webhooks: AdminRecord[]; audit: AdminRecord[];
@@ -99,7 +101,7 @@ export function AdminOperations(props: Props) {
     {feedback && <div className="ops-status" role="status">{feedback}</div>}
     {scope === 'health' ? <section className="ops-panel"><h3>Webhook delivery health</h3><p>Live queue signals from the platform.</p>
       <button disabled={healthLoading} onClick={() => void loadHealth()}>{healthLoading ? 'Checking…' : 'Check health'}</button>{healthError && <p role="alert">{healthError}</p>}
-      {health && <dl><div><dt>Delivery status</dt><dd><span style={{color:health.healthy ? '#10b981' : '#f87171'}}>{health.healthy ? 'Healthy' : 'Needs attention'}</span></dd></div><div><dt>Oldest overdue delivery</dt><dd>{health.oldestDueAgeSeconds} seconds</dd></div><div><dt>Unknown delivery outcomes</dt><dd>{health.unknownOutcomeCount}</dd></div></dl>}
+      {health && <dl><div><dt>Delivery status</dt><dd><span style={{color:health.healthy ? BRAND.accent : '#f87171'}}>{health.healthy ? 'Healthy' : 'Needs attention'}</span></dd></div><div><dt>Oldest overdue delivery</dt><dd>{health.oldestDueAgeSeconds} seconds</dd></div><div><dt>Unknown delivery outcomes</dt><dd>{health.unknownOutcomeCount}</dd></div></dl>}
       <small>Checked: {healthCheckedAt ? date(healthCheckedAt) : 'Not yet checked'}</small><button onClick={() => props.onNavigate('webhooks')}>Open delivery reviews</button></section> : <>
       <section className="ops-panel"><div className="ops-grid">
         <label>Search loaded records<input ref={search} placeholder="Name, email, session, reference, or action" value={filters.query} onChange={e => setFilters({...filters, query:e.target.value})}/></label>
@@ -120,7 +122,7 @@ export function AdminOperations(props: Props) {
           <strong style={{flex:1}}>{row.businessName || row.client?.businessName || row.action || 'Platform record'}</strong><span className="ops-badge">{scope === 'merchants' ? (row.isActive ? row.approvalStatus : `${row.approvalStatus} · Inactive`) : scope === 'webhooks' ? (row.isSuccess ? 'Delivered' : row.outcomeKnown === false ? 'Review required' : 'Failed') : row.status || row.action}</span></div>
         <p>{scope === 'merchants' ? row.email : scope === 'payments' ? row.sessionId : scope === 'webhooks' ? `${row.event} · HTTP ${row.statusCode ?? '—'}` : row.details}</p>
         {scope === 'merchants' && <><small>{row.subscriptionPlan} · {row.txCount} / {row.txLimit} transactions · Ends {date(row.subscriptionEndsAt)}</small><div className="ops-row"><button onClick={() => props.onInspectMerchant(row.id)}>Profile & subscription</button>{row.approvalStatus === 'APPROVED' && <><button disabled={!!busy || props.loading} onClick={() => merchantAction(row,'access')}>{row.isActive ? 'Suspend access' : 'Reactivate'}</button><button disabled={!!busy || props.loading} onClick={() => merchantAction(row,'sessions')}>Revoke sessions</button></>}</div></>}
-        {scope === 'payments' && <><strong>{row.amountEgp} EGP expected · {row.detectedAmountEgp ?? '—'} EGP detected</strong><small>{row.senderHandle} · {date(row.createdAt)}</small><button onClick={() => setDetails(row)}>Inspect payment</button></>}
+        {scope === 'payments' && <><strong>{formatMoney(row.amountEgp, false)} expected · {row.detectedAmountEgp != null ? formatMoney(row.detectedAmountEgp, false) : '—'} detected</strong><small>{row.senderHandle} · {date(row.createdAt)}</small><button onClick={() => setDetails(row)}>Inspect payment</button></>}
         {scope === 'webhooks' && <><small>Attempt {row.attemptCount ?? '—'} · {date(row.createdAt)}</small>{!row.isSuccess && <div className="ops-row"><button disabled={!!busy || props.loading || row.outcomeKnown === false} onClick={() => { if (window.confirm('Retry this webhook delivery? The merchant endpoint may receive this event again.')) void run(row.id, () => adminApi.resendWebhook(row.id), 'Retry request submitted.'); }}>Retry delivery</button><button onClick={() => props.onNavigate('webhooks')}>Open review controls</button></div>}</>}
         {scope === 'audit' && <small>{date(row.createdAt)}</small>}
       </section>)}</div>{!filtered.length && !validation && <section className="ops-panel"><p>{props.loading ? 'Loading records…' : 'No loaded records match these filters.'}</p></section>}

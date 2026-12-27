@@ -577,7 +577,7 @@ test('SSRF guard recognises IPv6 encodings of private IPv4 space and reserved pr
 
 test('webhook outbox puts the event id inside the signed body', async () => {
   let created: any = null
-  const txDb = { webhookLog: { create: async (args: any) => { created = args.data; return created } } }
+  const txDb = { webhookLog: { updateMany: async () => ({ count: 0 }), create: async (args: any) => { created = args.data; return created } } }
   await enqueueWebhookOutbox(txDb, { sessionId: 's', purpose: 'CHECKOUT', createdAt: new Date(), amountEgp: 1, currency: 'EGP', status: 'CONFIRMED' }, { id: 'c', businessName: 'B', webhookUrl: 'https://store.example/hook' })
   assert.match(created.eventId, /^evt_[a-f0-9]{32}$/)
   assert.equal(JSON.parse(created.payload).eventId, created.eventId)

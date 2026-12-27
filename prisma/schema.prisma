@@ -290,9 +290,9 @@ model Transaction {
   customerInvoice CustomerInvoice?
 
   @@unique([clientId, idempotencyKeyHash])
+  @@index([clientId, createdAt])
   @@index([clientId, status, createdAt])
   @@index([clientId, purpose, status])
-  @@index([clientId, senderHandle, amountEgp, status])
   @@index([clientId, senderHandle, amountCents, status])
   @@index([clientId, paymentMethod, recipientHandle, senderHandle, amountCents, status])
   @@index([status, expiresAt])
@@ -317,9 +317,14 @@ model WebhookLog {
   deliveryLockedUntil DateTime? // Short-lived claim that prevents concurrent worker/manual sends
   deliveryStartedAt DateTime? // Durable marker written before a network delivery begins
   outcomeKnown Boolean   @default(true) // False means delivery may have happened; requires manual review
+  // Ordering: the session this event belongs to and when its status was written.
+  // A newer status supersedes an older undelivered event for the same session.
+  sessionId      String?
+  statusChangedAt DateTime?
   createdAt     DateTime  @default(now())
 
   @@index([clientId, createdAt])
+  @@index([clientId, sessionId, statusChangedAt])
   @@index([eventId])
   @@index([isSuccess, nextAttemptAt])
   @@index([deliveryLockedUntil])
@@ -348,6 +353,9 @@ model MismatchedPayment {
   paymentMethod String @default("INSTAPAY")
   status       String   @default("UNMATCHED") // UNMATCHED | RESOLVED
   createdAt    DateTime @default(now())
+  // Set when the merchant attaches this payment to a checkout by hand.
+  resolvedSessionId String?
+  resolvedAt        DateTime?
 
   @@index([clientId, createdAt])
 }
@@ -371,6 +379,14 @@ model DetectorDevice {
   @@unique([clientId, deviceId])
   @@index([clientId, lastSeenAt])
   @@index([clientId, revokedAt])
+  // Notifications the detector saw but could not parse, and detections it had to drop.
+  // Both are reported by the app so a silent detection failure becomes visible.
+  unreadNotifications  Int       @default(0)
+  droppedNotifications Int       @default(0)
+  // Whether the phone's notification listener is actually enabled. Reported on
+  // every heartbeat so a revoked listener stops looking like a quiet one.
+  listenerEnabled      Boolean?
+  lastUnreadAt         DateTime?
 }
 
 // ─── Subscription & Pricing Plans ───────────────────────────────────

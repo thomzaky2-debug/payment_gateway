@@ -72,7 +72,12 @@ export function hashPassword(password: string): string {
   return `${salt}.${derivedKey.toString('hex')}`
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+const scryptAsync = (password: string, salt: string, keylen: number): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, (err, derived) => (err ? reject(err) : resolve(derived)))
+  })
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const dummyHash =
     'd7d8e8b0a9c8d7e6f5a4b3c2d1e0f9a8b7.c5d753f0c97333b3b3e882c657419c1606d7689933532099665293a3965e6a2d9eca1f012b2a2c186f5441450215d2f37680a8e4fbeaf08e41880b9702d3'
   const hasFormat = storedHash && storedHash.includes('.')
@@ -80,7 +85,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const safePassword = typeof password === 'string' && Buffer.byteLength(password, 'utf8') <= 1024 ? password : ''
 
   const [salt, hash] = targetHash.split('.')
-  const derivedKey = crypto.scryptSync(safePassword, salt, 64)
+  const derivedKey = await scryptAsync(safePassword, salt, 64)
   const isMatch = timingSafeCompare(derivedKey.toString('hex'), hash)
 
   if (!hasFormat || safePassword !== password) return false
@@ -427,10 +432,13 @@ export async function authenticateByApiKey(rawKey: string): Promise<Client | nul
 
   if (client) {
     // Record usage asynchronously
-    void db.client.update({
-      where: { id: client.id },
-      data: { apiKeyLastUsedAt: new Date() },
-    }).catch(() => {})
+    const lastUsed = client.apiKeyLastUsedAt?.getTime() ?? 0
+    if (Date.now() - lastUsed > 60_000) {
+      void db.client.update({
+        where: { id: client.id },
+        data: { apiKeyLastUsedAt: new Date() },
+      }).catch(() => {})
+    }
   }
 
   return client
@@ -447,10 +455,13 @@ export async function authenticateByDetectToken(rawToken: string): Promise<Clien
   })
 
   if (client) {
-    void db.client.update({
-      where: { id: client.id },
-      data: { detectTokenLastUsedAt: new Date() },
-    }).catch(() => {})
+    const lastUsed = client.detectTokenLastUsedAt?.getTime() ?? 0
+    if (Date.now() - lastUsed > 60_000) {
+      void db.client.update({
+        where: { id: client.id },
+        data: { detectTokenLastUsedAt: new Date() },
+      }).catch(() => {})
+    }
   }
 
   return client

@@ -102,6 +102,14 @@ class DetectorKeepAliveService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun renewWakeLock() {
+        try {
+            val lock = wakeLock ?: return
+            if (!lock.isHeld) lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun startKeepAliveLoop() {
         if (loopJob?.isActive == true) return
         loopJob = serviceScope.launch {
@@ -112,8 +120,12 @@ class DetectorKeepAliveService : Service() {
                     break
                 }
                 ensureNotificationListenerBound(applicationContext)
-                DetectorWork.sendHeartbeatSync(applicationContext)
-                DetectorWork.retryQueued(applicationContext)
+                // The heartbeat doubles as the credential check: a queued receipt that
+                // failed on a rejected device token is only re-sent once the phone holds
+                // a working one.
+                val credentialOk = DetectorWork.sendHeartbeatSync(applicationContext)
+                DetectorWork.retryQueued(applicationContext, credentialOk)
+                renewWakeLock()
                 delay(HEARTBEAT_INTERVAL_MS)
             }
         }
@@ -163,7 +175,10 @@ class DetectorKeepAliveService : Service() {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NilePay:DetectorKeepAliveWakeLock")?.apply {
                     setReferenceCounted(false)
-                    try { acquire() } catch (_: Exception) {}
+                    // Bounded: an unbounded partial wake lock held by a foreground
+                    // service drains the phone and gets the app flagged. It is renewed
+                    // on every keep-alive cycle instead.
+                    try { acquire(WAKE_LOCK_TIMEOUT_MS) } catch (_: Exception) {}
                 }
             }
 
@@ -191,6 +206,7 @@ class DetectorKeepAliveService : Service() {
         private const val CHANNEL_ID = "nilepay_detector_keep_alive"
         private const val NOTIFICATION_ID = 4102
         private const val HEARTBEAT_INTERVAL_MS = 90_000L
+        private const val WAKE_LOCK_TIMEOUT_MS = 5 * 60_000L
         private const val ACTION_START = "com.nilepay.merchant.action.START_KEEP_ALIVE"
         private const val ACTION_STOP = "com.nilepay.merchant.action.STOP_KEEP_ALIVE"
 

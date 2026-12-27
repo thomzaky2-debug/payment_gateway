@@ -2,9 +2,12 @@ import type { Client, DetectorDevice } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { db } from '../db.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { toEgpCents } from '../lib/money.js'
 import { confirmOrdinaryCheckout } from './settlementService.js'
 import { kickWebhookWorker } from '../workers/webhookRetryWorker.js'
 import { emitCheckoutUpdate } from './notificationService.js'
+import { decideAmountDiscrepancy } from '../policies/amountPolicy.js'
+import { flagCheckoutForReview } from './checkoutReviewService.js'
 
 export async function recordVodafoneCashReceipt(
   client: Client,
@@ -52,26 +55,56 @@ export async function recordVodafoneCashReceipt(
 
     // The provider message gives time to the minute. Treat that minute as an
     // interval and leave any ambiguity to the merchant's wallet history.
-    const candidates = await tx.transaction.findMany({
-      where: {
-        clientId: client.id, paymentMethod, recipientHandle: wallet, senderHandle: sender, amountCents,
-        purpose: 'CHECKOUT', expiresAt: { gt: transactionTime },
-        paymentMethodSelectedAt: { lt: new Date(transactionTime.getTime() + 60_000) },
-      },
-      take: 2, select: { id: true, sessionId: true, status: true, expiresAt: true },
+    const identityWhere = {
+      clientId: client.id, paymentMethod, recipientHandle: wallet, senderHandle: sender,
+      purpose: 'CHECKOUT' as const, expiresAt: { gt: transactionTime },
+      paymentMethodSelectedAt: { lt: new Date(transactionTime.getTime() + 60_000) },
+    }
+    const candidateSelect = { id: true, sessionId: true, status: true, expiresAt: true, amountCents: true, amountEgp: true }
+
+    // Exact amount first: a receipt that matches its checkout settles directly.
+    const exactCandidates = await tx.transaction.findMany({
+      where: { ...identityWhere, amountCents },
+      take: 2, select: candidateSelect,
     })
-    const [onlyCandidate] = candidates
-    const candidate = candidates.length === 1 && onlyCandidate.status === 'PENDING' && onlyCandidate.expiresAt > now
-      ? onlyCandidate : null
+    const [onlyExactCandidate] = exactCandidates
+    let candidate = exactCandidates.length === 1 && onlyExactCandidate.status === 'PENDING' && onlyExactCandidate.expiresAt > now
+      ? onlyExactCandidate : null
+    let isMismatchedAmount = false
+
+    // Same wallet, different amount: a single open checkout can still own the
+    // receipt, exactly like InstaPay's payer-handle fallback. The merchant's
+    // precision policy then decides whether it settles or goes to review.
+    if (!candidate) {
+      // Open and expired attempts only. A settled checkout cannot make the
+      // receipt ambiguous, but an expired attempt that overlaps the receipt's
+      // minute still can, so the fallback never picks the newer checkout alone.
+      const walletCandidates = await tx.transaction.findMany({
+        where: { ...identityWhere, status: { in: ['PENDING', 'EXPIRED'] } },
+        take: 2, select: candidateSelect,
+      })
+      const [onlyWalletCandidate] = walletCandidates
+      if (
+        walletCandidates.length === 1 &&
+        onlyWalletCandidate.status === 'PENDING' &&
+        onlyWalletCandidate.expiresAt > now
+      ) {
+        candidate = onlyWalletCandidate
+        isMismatchedAmount = true
+      }
+    }
     const amountEgp = amountCents / 100
 
     if (candidate && incomingEvent) {
       return {
         status: 'MATCHED' as const,
         candidateId: candidate.id,
+        sessionId: candidate.sessionId,
         incomingEventId: incomingEvent.id,
         eventKey,
         amountEgp,
+        isMismatchedAmount,
+        requestedAmountCents: candidate.amountCents ?? toEgpCents(candidate.amountEgp),
       }
     }
 
@@ -87,6 +120,38 @@ export async function recordVodafoneCashReceipt(
 
   if (outcome.status !== 'MATCHED') {
     return outcome.status
+  }
+
+  // Same amount-precision policy as InstaPay: settle inside the merchant's
+  // tolerance, otherwise park the checkout in UNDERPAID/OVERPAID for Review.
+  const requestedAmountCents = outcome.requestedAmountCents
+  if (outcome.isMismatchedAmount && amountCents !== requestedAmountCents) {
+    const decision = decideAmountDiscrepancy(client, requestedAmountCents, amountCents)
+    if (decision.outcome === 'UNDERPAID' || decision.outcome === 'OVERPAID') {
+      const flagged = await flagCheckoutForReview({
+        client,
+        transactionId: outcome.candidateId,
+        paymentMethod: 'VODAFONE_CASH',
+        sourceStatuses: ['PENDING'],
+        reviewStatus: decision.outcome,
+        webhookEvent: decision.outcome === 'UNDERPAID' ? 'payment.underpaid' : 'payment.overpaid',
+        incomingEventId: outcome.incomingEventId,
+        senderHandle: sender,
+        reference,
+        detectedAt: now,
+        detectedAmountEgp: outcome.amountEgp,
+        detectedAmountCents: amountCents,
+      })
+      // The checkout settled under us: fall through and keep the receipt visible
+      // in the review queue as an unmatched payment instead of dropping it.
+      if (flagged) return decision.outcome
+    } else {
+      console.log(
+        amountCents < requestedAmountCents
+          ? `[vodafone-cash] Underpayment of ${decision.shortageEgp.toFixed(2)} EGP is within agreed merchant precision tolerance (${decision.toleranceEgp.toFixed(2)} EGP). Auto-confirming session ${outcome.sessionId}`
+          : `[vodafone-cash] Overpayment of +${decision.excessEgp.toFixed(2)} EGP auto-accepted per merchant policy. Auto-confirming session ${outcome.sessionId}`
+      )
+    }
   }
 
   const settlement = await confirmOrdinaryCheckout({

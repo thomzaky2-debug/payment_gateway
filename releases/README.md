@@ -1,3 +1,8 @@
+<!-- Release APKs are served from public/releases/ so merchants can download them
+     from the detector page. A file in the web root is public and carries no version,
+     and ENABLE_APK_DOWNLOADS is not read by any code, so the flag does not gate the
+     download. Publish a fresh build here whenever the app changes. -->
+
 # Android APKs
 
 Current release source targets Merchant v1.4.0 (version code 7) and Admin v1.4.1 (version code 8). Build fresh production-signed APKs before publishing either update. See [Android signing and builds](../mobile/README.md).

@@ -1,3 +1,4 @@
+import { isConnectionFailure, markOffline, markOnline } from './connectivity'
 import axios from 'axios'
 import { requestStepUp } from '../utils/stepUp'
 
@@ -62,6 +63,19 @@ export const api = axios.create({
     'Content-Type': 'application/json',
   },
 })
+
+// Any response proves the server is reachable; any connection failure or 5xx
+// from a proxy means it is not. 401/403 are handled where they belong.
+api.interceptors.response.use(
+  (response) => {
+    markOnline()
+    return response
+  },
+  (error) => {
+    if (isConnectionFailure(error)) markOffline()
+    return Promise.reject(error)
+  }
+)
 
 const adminHttp = axios.create({
   baseURL: apiBaseUrl,
@@ -190,8 +204,17 @@ export const transactionsApi = {
     const res = await api.post(`/transactions/review-queue/${id}/dismiss`)
     return res.data
   },
-  getExportUrl() {
-    return apiUrl('/api/transactions/export')
+  async attachReviewItem(id: string, sessionId: string) {
+    const res = await api.post(`/transactions/review-queue/${id}/attach`, { sessionId })
+    return res.data
+  },
+  getExportUrl(params?: { status?: string; method?: string; search?: string }) {
+    const query = new URLSearchParams()
+    if (params?.status && params.status.toLowerCase() !== 'all') query.set('status', params.status)
+    if (params?.method && params.method !== 'ALL') query.set('method', params.method)
+    if (params?.search && params.search.trim()) query.set('search', params.search.trim())
+    const suffix = query.toString()
+    return apiUrl('/api/transactions/export') + (suffix ? `?${suffix}` : '')
   },
 }
 

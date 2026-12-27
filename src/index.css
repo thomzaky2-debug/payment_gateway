@@ -191,6 +191,9 @@ button, a, input, select, textarea {
    ===================================================================== */
 
 :root {
+  --brand-green: #059669;
+  --brand-green-accent: #10b981;
+  --brand-green-soft: #34d399;
   --bg-page: #f1f5f9;
   --bg-card: #ffffff;
   --bg-subcard: #f8fafc;
@@ -345,7 +348,7 @@ html.dark [style*="borderBottom: '1px solid #f1f5f9'"] {
 html.dark [style*="background-color: #d1fae5"],
 html.dark [style*="background-color: rgb(209, 250, 229)"] {
   background-color: rgba(16, 185, 129, 0.18) !important;
-  color: #34d399 !important;
+  color: var(--brand-green-soft) !important;
   border: 1px solid rgba(16, 185, 129, 0.35) !important;
 }
 
@@ -1469,7 +1472,7 @@ html[dir="rtl"] .merchant-auth-input.has-icon-left.has-icon-right,
   }
 
   .merchant-auth-input:focus {
-    border-color: #10b981 !important;
+    border-color: var(--brand-green) !important;
     box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2) !important;
   }
 

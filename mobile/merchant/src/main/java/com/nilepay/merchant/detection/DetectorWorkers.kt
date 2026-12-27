@@ -33,6 +33,9 @@ class PaymentUploadWorker(context: Context, params: WorkerParameters) : Coroutin
         val session = MerchantSession(applicationContext)
         if (!session.hasDisclosureConsent || !session.isSignedIn) return Result.failure()
         if (event.createdAt < System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)) {
+            // Past the window the server would ignore it anyway, but a drop is still a
+            // payment the merchant never saw: count it.
+            session.recordDroppedNotifications(1)
             dao.delete(eventId)
             return Result.success()
         }
@@ -77,6 +80,13 @@ class PaymentUploadWorker(context: Context, params: WorkerParameters) : Coroutin
                     when {
                         response.isSuccessful -> { dao.delete(eventId); Result.success() }
                         response.code == 429 || response.code >= 500 -> Result.retry()
+                        // A rejected device credential is not a bad payment: the queued
+                        // receipt stays and is retried once the phone holds a working
+                        // credential again (see retryQueued).
+                        response.code == 401 || response.code == 403 -> {
+                            dao.markAttention(eventId, DetectorWork.AUTH_ERROR)
+                            Result.failure()
+                        }
                         else -> { dao.markAttention(eventId, "HTTP ${response.code}"); Result.failure() }
                     }
                 }
@@ -102,6 +112,13 @@ object DetectorWork {
             .put("deviceId", session.tokens.getDeviceId())
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("androidVersion", Build.VERSION.RELEASE)
+            // Detection failures travel with the heartbeat so a rail that stops
+            // understanding notifications shows up instead of going quiet.
+            .put("unreadNotifications", session.unreadNotifications)
+            .put("droppedNotifications", session.droppedNotifications)
+            // Whether notification access is actually granted right now. Without
+            // it the dashboard cannot tell a quiet phone from a dead listener.
+            .put("listenerEnabled", NotificationAccess.isEnabled(appContext))
         val request = Request.Builder()
             .url("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/settings/detector/heartbeat")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -110,6 +127,7 @@ object DetectorWork {
             session.gatewayClient.executeAuthenticated(request).use {
                 if (it.isSuccessful) {
                     session.recordHeartbeat()
+                    session.recordListenerEnabled(NotificationAccess.isEnabled(appContext))
                     true
                 } else false
             }
@@ -143,10 +161,22 @@ object DetectorWork {
         )
     }
 
-    suspend fun retryQueued(context: Context) {
+    const val AUTH_ERROR = "AUTH"
+
+    /** Permanent failures stay flagged; only a rejected credential heals with a new one. */
+    internal fun shouldRetry(lastError: String?, credentialOk: Boolean): Boolean = when {
+        lastError == null -> true
+        lastError == AUTH_ERROR -> credentialOk
+        lastError == "HTTP 408" || lastError == "HTTP 429" -> true
+        lastError.startsWith("HTTP 5") -> true
+        else -> false
+    }
+
+    suspend fun retryQueued(context: Context, credentialOk: Boolean = false) {
         val merchantKey = MerchantSession(context).detectorIdentity()?.merchantKey ?: return
         val dao = DetectionDatabase.get(context).events()
         dao.forMerchant(merchantKey).forEach { event ->
+            if (!shouldRetry(event.lastError, credentialOk)) return@forEach
             dao.clearAttention(event.eventId)
             val request = OneTimeWorkRequestBuilder<PaymentUploadWorker>()
                 .setInputData(workDataOf("eventId" to event.eventId))

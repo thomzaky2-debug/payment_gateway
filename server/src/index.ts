@@ -18,7 +18,9 @@ import { startTransactionExpiryWorker, stopTransactionExpiryWorker } from './wor
 import { startRetentionPurgeWorker, stopRetentionPurgeWorker } from './workers/retentionPurgeWorker.js'
 import { startSubscriptionSchedulerWorker, stopSubscriptionSchedulerWorker } from './workers/subscriptionSchedulerWorker.js'
 import { syncApprovedMerchantsTokens, migratePlaintextCredentialsAtRest } from './services/authService.js'
-import { safeErrorMessage } from './lib/safeError.js'
+import { isDatabaseUnavailableError, safeErrorMessage } from './lib/safeError.js'
+import { installProcessGuards } from './lib/processGuards.js'
+import { rejectControlChars } from './middleware/rejectControlChars.js'
 import { parseTrustProxy } from './lib/proxyTrust.js'
 import { getWebhookDeliveryHealth } from './services/webhookHealth.js'
 
@@ -45,9 +47,11 @@ import { requireAdminOrigin } from './middleware/requireAdminOrigin.js'
 import { validateRuntimeConfig } from './config.js'
 
 validateRuntimeConfig()
+installProcessGuards()
 
 const app = express()
 const server = http.createServer(app)
+let isShuttingDown = false
 
 const PORT = Number(process.env.PORT) || 3001
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173'
@@ -119,6 +123,19 @@ app.use((_req, res, next) => {
 
 // ─── Middlewares ───────────────────────────────────────────────────
 
+// During graceful shutdown, refuse new requests so in-flight payments drain cleanly.
+app.use((_req, res, next) => {
+  if (isShuttingDown) {
+    res.setHeader('Connection', 'close')
+    res.setHeader('Retry-After', '5')
+    return res.status(503).json({
+      ok: false,
+      error: 'Server is restarting. Please retry shortly.',
+    })
+  }
+  next()
+})
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -139,11 +156,12 @@ app.use(
 // bounded so regular API endpoints cannot be used for oversized uploads.
 app.use(express.json({ limit: '2mb' }))
 app.use(cookieParser())
+app.use(rejectControlChars)
 app.use('/api', requireTrustedOrigin(allowedOriginSet))
 
 // Rate limiters for sensitive endpoints
 const authLimiter = createRateLimiter(15 * 60 * 1000, 30, 'Too many login attempts. Please try again in 15 minutes.')
-const webhookLimiter = createRateLimiter(60 * 1000, 120, 'Webhook rate limit exceeded.')
+const webhookLimiter = createRateLimiter(60 * 1000, 600, 'Webhook rate limit exceeded.')
 const generalApiLimiter = createRateLimiter(60 * 1000, 300, 'Too many requests. Please slow down.')
 
 // Request Logger
@@ -260,11 +278,19 @@ app.use('/api/notifications', generalApiLimiter, notificationRouter)
 // ─── Global Error Handler ──────────────────────────────────────────
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const { body: _body, ...safeErr } = err ?? {}
+  if (isDatabaseUnavailableError(err)) {
+    console.error('[Global Error Handler] Database unavailable:', err instanceof Error ? err.stack || err.message : safeErr)
+    res.setHeader('Retry-After', '5')
+    return res.status(503).json({
+      ok: false,
+      error: 'Database temporarily unavailable. Please retry shortly.',
+    })
+  }
   const status = Number(err?.status) || 500
   if (status >= 500) {
     // body-parser attaches the raw request body to its errors; it can contain
     // credentials and must never reach the logs.
-    const { body: _body, ...safeErr } = err ?? {}
     console.error('[Global Error Handler]', err instanceof Error ? err.stack || err.message : safeErr)
   } else {
     console.warn('[Global Error Handler]', status, err?.type || err?.message || 'request rejected')
@@ -277,29 +303,31 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 // ─── Graceful Shutdown ─────────────────────────────────────────────
 
-process.on('SIGINT', () => {
-  console.log('\n[Server] Shutting down gracefully...')
+function gracefulShutdown(signal: string) {
+  if (isShuttingDown) return
+  isShuttingDown = true
+  console.log(`\n[Server] Received ${signal}, shutting down gracefully...`)
   stopWebhookRetryWorker()
   stopOtpCleanupWorker()
   stopTransactionExpiryWorker()
   stopRetentionPurgeWorker()
   stopSubscriptionSchedulerWorker()
-  server.close(() => {
-    console.log('[Server] Closed HTTP & Socket.IO server')
-    process.exit(0)
-  })
-})
 
-process.on('SIGTERM', () => {
-  stopWebhookRetryWorker()
-  stopOtpCleanupWorker()
-  stopTransactionExpiryWorker()
-  stopRetentionPurgeWorker()
-  stopSubscriptionSchedulerWorker()
+  const deadline = setTimeout(() => {
+    console.error('[Server] Shutdown deadline (10s) reached; forcing exit')
+    process.exit(1)
+  }, 10_000)
+  deadline.unref()
+
   server.close(() => {
-    process.exit(0)
+    clearTimeout(deadline)
+    console.log('[Server] Closed HTTP & Socket.IO server')
+    void db.$disconnect().catch(() => {}).finally(() => process.exit(0))
   })
-})
+}
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 
 // ─── Start Server ──────────────────────────────────────────────────
 

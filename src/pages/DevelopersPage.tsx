@@ -1,33 +1,43 @@
 import { getLiveCheckoutAttempt, clearLiveCheckoutAttempt } from '../utils/liveCheckoutAttempt';
+import { formatMoney } from '../utils/money';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Key, Copy, Eye, EyeOff, CheckCircle2, Play, ExternalLink,
-  RefreshCw, Terminal, Code2, Shield, Zap, BookOpen, Hash,
-  ArrowRight, Lock, Unlock, RotateCcw, Braces, Check, Clipboard,
-  FileCode2, Globe, ChevronRight, AlertTriangle, ShoppingBag, Plus, Trash2
+  Key, Copy, Eye, EyeOff, CheckCircle2, RefreshCw, Terminal, Code2, Lock,
+  ArrowRight, RotateCcw, Check, Clipboard, Globe, AlertTriangle, ShoppingBag,
+  Plus, Trash2, Smartphone, Download, Webhook, BookOpen, Zap, Activity
 } from 'lucide-react';
 import { apiOrigin, apiUrl, settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { DocumentationSection } from '../components/DocumentationSection';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
+import { BRAND } from '../theme/brand';
 
 interface DevelopersPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
   showConfirm?: (action: any) => void;
 }
 
+/**
+ * The merchant's integration page. The order below follows the work a merchant
+ * actually does: get the credentials, point the webhook somewhere, install the
+ * detector, then prove it works. Reading material comes last, and the long-form
+ * guide sits behind a disclosure instead of pushing the page down.
+ */
 export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) {
   const { isDark } = useTheme();
-  const { lang, isRtl } = useLanguage();
+  const { isRtl } = useLanguage();
 
   const [showApiKey, setShowApiKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [settings, setSettings] = useState<any>(null);
+  const [devices, setDevices] = useState<any[]>([]);
+  const [webhookLogs, setWebhookLogs] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
 
-  // Simulator state
+  // Live checkout tool
   const [testPaymentMethod, setTestPaymentMethod] = useState<'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
   const [testAmount, setTestAmount] = useState('150.00');
   const [testSender, setTestSender] = useState('customer@instapay');
@@ -51,32 +61,30 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
   const textMuted = isDark ? '#64748b' : '#94a3b8';
   const accent = '#38bdf8';
+  const borderColor = isDark ? '1px solid rgba(51, 65, 85, 0.5)' : '1px solid #e2e8f0';
 
-  const card = (extra?: React.CSSProperties): React.CSSProperties => {
-    const { padding, borderRadius, ...rest } = extra || {};
-    return {
-      backgroundColor: isDark ? '#111827' : '#ffffff',
-      borderRadius: borderRadius || '16px',
-      border: isDark ? '1px solid rgba(51, 65, 85, 0.5)' : '1px solid #e2e8f0',
-      boxShadow: isDark
-        ? '0 10px 25px -5px rgba(0,0,0,0.45), 0 8px 10px -6px rgba(0,0,0,0.3)'
-        : '0 4px 16px rgba(0,0,0,0.06)',
-      padding: padding || 'clamp(12px, 3.5vw, 22px)',
-      transition: 'all 0.3s ease',
-      ...rest,
-    };
-  };
+  const card = (extra?: React.CSSProperties): React.CSSProperties => ({
+    backgroundColor: isDark ? '#111827' : '#ffffff',
+    borderRadius: '16px',
+    border: borderColor,
+    boxShadow: isDark
+      ? '0 10px 25px -5px rgba(0,0,0,0.45), 0 8px 10px -6px rgba(0,0,0,0.3)'
+      : '0 4px 16px rgba(0,0,0,0.06)',
+    padding: 'clamp(14px, 3vw, 20px)',
+    transition: 'all 0.3s ease',
+    ...extra,
+  });
 
   const subcard = (extra?: React.CSSProperties): React.CSSProperties => ({
     backgroundColor: isDark ? '#162033' : '#f8fafc',
-    borderRadius: '14px',
+    borderRadius: '12px',
     border: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0',
     ...extra,
   });
 
   const terminalBg: React.CSSProperties = {
     backgroundColor: isDark ? '#070b14' : '#0f172a',
-    borderRadius: '12px',
+    borderRadius: '10px',
     border: isDark ? '1px solid #1e293b' : 'none',
   };
 
@@ -85,10 +93,17 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const data = await settingsApi.get();
+      // Webhook delivery state is a nice-to-have: the page still renders if that
+      // read fails, it just cannot say whether the last delivery landed.
+      const [data, audit] = await Promise.all([
+        settingsApi.get(),
+        settingsApi.getAuditLogs().catch(() => null),
+      ]);
       if (data.ok) {
         setSettings(data.settings);
+        setDevices(Array.isArray(data.devices) ? data.devices : []);
       }
+      setWebhookLogs(audit?.ok && Array.isArray(audit.webhookLogs) ? audit.webhookLogs : null);
       if (isRefresh && showToast) {
         showToast('success', isRtl ? 'تم تحديث بيانات المطور' : 'Developer data refreshed');
       }
@@ -138,12 +153,23 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
     return null;
   };
 
+  const copyText = (text: string) => {
+    navigator.clipboard.writeText(text);
+    if (showToast) showToast('success', isRtl ? 'تم النسخ' : 'Copied to clipboard');
+  };
+
   const handleCopy = (text: string, type: 'key' | 'secret' | 'snippet') => {
     navigator.clipboard.writeText(text);
     if (type === 'key') { setCopiedKey(true); setTimeout(() => setCopiedKey(false), 2000); }
     else if (type === 'secret') { setCopiedSecret(true); setTimeout(() => setCopiedSecret(false), 2000); }
     else { setCopiedSnippet(true); setTimeout(() => setCopiedSnippet(false), 2000); }
     if (showToast) showToast('success', isRtl ? 'تم النسخ' : 'Copied to clipboard');
+  };
+
+  const handleCopyValue = (value: string, id: string) => {
+    copyText(value);
+    setCopiedValue(id);
+    setTimeout(() => setCopiedValue(null), 2000);
   };
 
   const handleRotateKeys = () => {
@@ -256,8 +282,37 @@ export function DevelopersPage({ showToast, showConfirm }: DevelopersPageProps) 
     }
   };
 
-  const apiKey = settings?.apiKey || (isRtl ? 'في انتظار موافقة الحساب...' : 'Waiting for account approval...');
-  const webhookSecret = settings?.webhookSecret || (isRtl ? 'في انتظار موافقة الحساب...' : 'Waiting for account approval...');
+  /* ──────────────── Derived state ──────────────── */
+  const apiKey = settings?.apiKey || null;
+  const webhookSecret = settings?.webhookSecret || null;
+  const webhookUrl = settings?.webhookUrl || null;
+
+  const latestDevice = devices.find((device: any) => !device.revokedAt) || null;
+  const detectorOnline = Boolean(latestDevice) && (Date.now() - new Date(latestDevice.lastSeenAt).getTime()) < 10 * 60 * 1000;
+  // The app keeps reporting while notification access is revoked, so "online"
+  // alone says nothing about whether receipts can actually be detected.
+  const detectorListenerOff = Boolean(latestDevice) && latestDevice.listenerEnabled === false;
+  const lastDelivery = webhookLogs && webhookLogs.length > 0 ? webhookLogs[0] : null;
+
+  // Arabic counts 1, 2, 3-10 and 11+ differently; "قبل 7 دقيقة" reads wrong.
+  const arabicAgo = (count: number, one: string, two: string, few: string, many: string) => {
+    if (count === 1) return `قبل ${one}`;
+    if (count === 2) return `قبل ${two}`;
+    if (count <= 10) return `قبل ${count} ${few}`;
+    return `قبل ${count} ${many}`;
+  };
+
+  const timeAgo = (value?: string | null): string => {
+    if (!value) return '—';
+    const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(seconds / 3600);
+    const days = Math.floor(seconds / 86400);
+    if (seconds < 60) return isRtl ? arabicAgo(seconds, 'ثانية', 'ثانيتين', 'ثوانٍ', 'ثانية') : `${seconds}s ago`;
+    if (seconds < 3600) return isRtl ? arabicAgo(minutes, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة') : `${minutes}m ago`;
+    if (seconds < 86400) return isRtl ? arabicAgo(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : `${hours}h ago`;
+    return isRtl ? arabicAgo(days, 'يوم', 'يومين', 'أيام', 'يوم') : `${days}d ago`;
+  };
 
   const developerApiOrigin = apiOrigin || window.location.origin;
   const curlSnippet = `# Set NILEPAY_API_KEY on your server. Reuse this key and payload for retries.
@@ -276,112 +331,176 @@ curl -X POST ${developerApiOrigin}/api/v1/checkout/create \\
     ]
   }'`;
 
-  /* ──────────────── Shared secret/key field component ──────────────── */
-  const SecretField = ({
-    label,
-    sublabel,
-    value,
-    show,
-    setShow,
-    copied: isCopied,
-    onCopy,
-    icon,
-    iconBg,
-    iconColor,
-    valueColor,
-  }: {
+  /* ──────────────── Render helpers ──────────────── */
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '9px 12px',
+    fontSize: '13px',
+    borderRadius: '10px',
+    border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+    backgroundColor: isDark ? '#0f172a' : '#ffffff',
+    color: textPrimary,
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
+  const labelStyle: React.CSSProperties = {
+    display: 'block',
+    fontSize: '11.5px',
+    fontWeight: 600,
+    color: textSecondary,
+    marginBottom: '6px',
+    textAlign: 'start',
+  };
+
+  const pill = (tone: 'ok' | 'warn' | 'off', label: string) => {
+    const palette = {
+      ok: { fg: isDark ? BRAND.soft : '#047857', bg: isDark ? 'rgba(16,185,129,0.14)' : '#dcfce7', bd: isDark ? 'rgba(16,185,129,0.32)' : '#bbf7d0' },
+      warn: { fg: isDark ? '#fbbf24' : '#b45309', bg: isDark ? 'rgba(245,158,11,0.14)' : '#fef3c7', bd: isDark ? 'rgba(245,158,11,0.32)' : '#fde68a' },
+      off: { fg: isDark ? '#94a3b8' : '#475569', bg: isDark ? 'rgba(148,163,184,0.12)' : '#f1f5f9', bd: isDark ? 'rgba(148,163,184,0.25)' : '#e2e8f0' },
+    }[tone];
+    return (
+      <span style={{
+        display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '2px 8px',
+        borderRadius: '999px', fontSize: '10.5px', fontWeight: 700, whiteSpace: 'nowrap',
+        color: palette.fg, backgroundColor: palette.bg, border: `1px solid ${palette.bd}`,
+      }}>
+        <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: palette.fg }} />
+        {label}
+      </span>
+    );
+  };
+
+  const sectionHead = (icon: React.ReactNode, iconBackground: string, title: string, description: string, actions?: React.ReactNode) => (
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '11px', minWidth: 0 }}>
+        <div style={{
+          width: '32px', height: '32px', borderRadius: '9px', background: iconBackground,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        }}>{icon}</div>
+        <div style={{ minWidth: 0 }}>
+          <h3 style={{ fontSize: '15px', fontWeight: 700, color: textPrimary, margin: 0 }}>{title}</h3>
+          <p style={{ fontSize: '12.5px', color: textSecondary, margin: '3px 0 0 0', lineHeight: 1.5 }}>{description}</p>
+        </div>
+      </div>
+      {actions ? <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>{actions}</div> : null}
+    </div>
+  );
+
+  const textLink = (label: string, href: string) => (
+    <a href={href} style={{
+      display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px',
+      fontWeight: 700, color: isDark ? '#7dd3fc' : '#0369a1', textDecoration: 'none',
+    }}>
+      {label}
+      <ArrowRight size={12} style={{ transform: isRtl ? 'scaleX(-1)' : undefined }} />
+    </a>
+  );
+
+  const setupItem = (opts: { icon: React.ReactNode; title: string; status: React.ReactNode; detail: string; action?: React.ReactNode }) => (
+    <div style={{ ...subcard({ padding: '12px 13px' }), display: 'flex', flexDirection: 'column', gap: '7px', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+        <span style={{ color: textSecondary, display: 'flex', flexShrink: 0 }}>{opts.icon}</span>
+        <span style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary }}>{opts.title}</span>
+        <span style={{ marginInlineStart: 'auto' }}>{opts.status}</span>
+      </div>
+      <p style={{ fontSize: '11.5px', color: textSecondary, margin: 0, lineHeight: 1.5, overflowWrap: 'anywhere' }}>{opts.detail}</p>
+      {opts.action}
+    </div>
+  );
+
+  const copyButton = (onClick: () => void, copied: boolean, compact = false) => (
+    <button
+      onClick={onClick}
+      title={isRtl ? 'نسخ' : 'Copy'}
+      style={{
+        padding: compact ? '6px 9px' : '8px 12px',
+        borderRadius: '8px',
+        border: 'none',
+        backgroundColor: copied ? BRAND.green : (isDark ? '#2563eb' : '#3b82f6'),
+        color: '#ffffff',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4px',
+        fontSize: '11px',
+        fontWeight: 600,
+        flexShrink: 0,
+        transition: 'all 0.2s',
+      }}
+    >
+      {copied ? <Check size={13} /> : <Copy size={13} />}
+      {compact ? null : <span>{copied ? (isRtl ? 'تم' : 'Done') : (isRtl ? 'نسخ' : 'Copy')}</span>}
+    </button>
+  );
+
+  const credentialRow = (opts: {
+    id: string;
     label: string;
-    sublabel: string;
-    value: string;
-    show: boolean;
-    setShow: (v: boolean) => void;
+    hint: string;
+    value: string | null;
+    emptyText: string;
+    shown: boolean;
+    onToggle: (next: boolean) => void;
     copied: boolean;
     onCopy: () => void;
     icon: React.ReactNode;
-    iconBg: string;
-    iconColor: string;
+    iconBackground: string;
     valueColor: string;
   }) => (
-    <div style={{ ...card({ padding: 'clamp(12px, 3.5vw, 20px)', marginBottom: '16px' }) }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{
-            width: '36px', height: '36px', borderRadius: '10px',
-            background: iconBg,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: `0 4px 12px ${iconColor}30`,
-            flexShrink: 0,
-          }}>
-            {icon}
-          </div>
-          <div>
-            <h3 style={{ fontSize: '14px', fontWeight: 700, color: textPrimary, margin: 0 }}>{label}</h3>
-            <p style={{ fontSize: '11px', color: textSecondary, margin: '2px 0 0 0', fontFamily: "'JetBrains Mono', 'Fira Code', monospace", letterSpacing: '-0.2px' }}>
-              {sublabel}
-            </p>
-          </div>
-        </div>
+    <div style={{ paddingTop: opts.id === 'api-key' ? 0 : '14px', marginTop: opts.id === 'api-key' ? 0 : '14px', borderTop: opts.id === 'api-key' ? 'none' : (isDark ? '1px solid rgba(51,65,85,0.5)' : '1px solid #e2e8f0') }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+        <span style={{
+          width: '22px', height: '22px', borderRadius: '6px', background: opts.iconBackground,
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        }}>{opts.icon}</span>
+        <span style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary }}>{opts.label}</span>
+        <span style={{ fontSize: '11.5px', color: textMuted, fontFamily: "'JetBrains Mono', 'Fira Code', monospace" }}>{opts.hint}</span>
       </div>
-
       <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
-        <div style={{
+        <div dir="ltr" style={{
           flex: 1,
+          minWidth: 0,
           ...terminalBg,
           padding: '9px 12px',
           fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-          fontSize: '11.5px',
-          color: valueColor,
+          fontSize: '12px',
+          color: opts.value ? opts.valueColor : textMuted,
           overflowX: 'auto',
           display: 'flex',
           alignItems: 'center',
-          letterSpacing: show ? '0.2px' : '1.5px',
-          transition: 'letter-spacing 0.2s ease',
           wordBreak: 'break-all',
         }}>
-          {show ? value : '•'.repeat(28)}
+          {opts.value ? (opts.shown ? opts.value : maskDisplay(opts.value)) : opts.emptyText}
         </div>
         <button
-          onClick={() => setShow(!show)}
+          onClick={() => opts.onToggle(!opts.shown)}
+          disabled={!opts.value}
+          title={opts.shown ? (isRtl ? 'إخفاء' : 'Hide') : (isRtl ? 'إظهار' : 'Show')}
           style={{
             padding: '8px 10px',
             ...subcard(),
             border: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0',
-            cursor: 'pointer',
+            cursor: opts.value ? 'pointer' : 'not-allowed',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             color: textSecondary,
             borderRadius: '8px',
-            transition: 'all 0.2s',
+            opacity: opts.value ? 1 : 0.5,
           }}
-          title={show ? (isRtl ? 'إخفاء' : 'Hide') : (isRtl ? 'إظهار' : 'Show')}
         >
-          {show ? <EyeOff size={14} /> : <Eye size={14} />}
+          {opts.shown ? <EyeOff size={14} /> : <Eye size={14} />}
         </button>
-        <button
-          onClick={onCopy}
-          style={{
-            padding: '8px 12px',
-            borderRadius: '8px',
-            backgroundColor: isCopied ? '#10b981' : (isDark ? '#2563eb' : '#3b82f6'),
-            color: '#ffffff',
-            border: 'none',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            fontSize: '11px',
-            fontWeight: 600,
-            transition: 'all 0.2s',
-          }}
-          title={isRtl ? 'نسخ' : 'Copy'}
-        >
-          {isCopied ? <Check size={14} /> : <Copy size={14} />}
-          <span>{isCopied ? (isRtl ? 'تم' : 'Done') : (isRtl ? 'نسخ' : 'Copy')}</span>
-        </button>
+        {copyButton(opts.onCopy, opts.copied)}
       </div>
     </div>
   );
+
+  const maskDisplay = (value: string) => {
+    if (value.includes('•')) return value;
+    return `${'•'.repeat(20)}${value.slice(-4)}`;
+  };
 
   /* ──────────────── Loading state ──────────────── */
   if (loading) {
@@ -395,402 +514,505 @@ curl -X POST ${developerApiOrigin}/api/v1/checkout/create \\
     );
   }
 
+  const apiKeyReady = Boolean(apiKey);
+  const webhookReady = Boolean(webhookUrl);
+
   /* ──────────────── Render ──────────────── */
   return (
-    <div className="merchant-page-container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '24px', direction: isRtl ? 'rtl' : 'ltr' }}>
+    <div className="merchant-page-container" style={{ maxWidth: '1180px', margin: '0 auto', padding: '20px 16px 32px', direction: isRtl ? 'rtl' : 'ltr' }}>
       {/* ─── Header ─── */}
-      <div style={{ marginBottom: '28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div style={{ marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
           <div style={{
-            width: '42px', height: '42px', borderRadius: '12px',
+            width: '38px', height: '38px', borderRadius: '11px',
             background: 'linear-gradient(135deg, #2563eb, #06b6d4)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
-          }}>
-            <Code2 size={22} color="white" />
-          </div>
-          <div>
-            <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0, letterSpacing: '-0.3px' }}>
-              {isRtl ? 'بوابة المطورين' : 'Developer Portal'}
-            </h2>
-            <p style={{ fontSize: '13px', color: textSecondary, margin: 0 }}>
-              {isRtl ? 'مفاتيح API، أداة إنشاء الدفع المباشر، ووثائق التكامل' : 'API credentials, live checkout tool & integration docs'}
-            </p>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button
-            onClick={() => fetchSettings(true)}
-            disabled={refreshing}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 20px',
-              backgroundColor: isDark ? '#1e293b' : '#ffffff',
-              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-              borderRadius: '12px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: refreshing ? 'wait' : 'pointer',
-              color: textPrimary,
-              transition: 'all 0.25s ease',
-              opacity: refreshing ? 0.7 : 1,
-              boxShadow: isDark ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
-            }}
-          >
-            <RefreshCw size={15} style={refreshing ? { animation: 'spin 1s linear infinite' } : {}} />
-            {refreshing
-              ? (isRtl ? 'جاري التحديث...' : 'Refreshing...')
-              : (isRtl ? 'تحديث' : 'Refresh')}
-          </button>
-          <button
-            onClick={handleRotateKeys}
-            disabled={!settings?.apiKey}
-            title={!settings?.apiKey ? (isRtl ? 'المفاتيح غير مفعّلة حتى موافقة الإدارة' : 'Keys will be generated once approved by admin') : undefined}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 20px',
-              backgroundColor: isDark ? 'rgba(239,68,68,0.12)' : '#fef2f2',
-              border: isDark ? '1px solid rgba(239,68,68,0.3)' : '1px solid #fecaca',
-              borderRadius: '12px',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: !settings?.apiKey ? 'not-allowed' : 'pointer',
-              opacity: !settings?.apiKey ? 0.5 : 1,
-              color: isDark ? '#f87171' : '#dc2626',
-              transition: 'all 0.25s ease',
-            }}
-          >
-            <RotateCcw size={14} />
-            {isRtl ? 'تدوير المفاتيح' : 'Rotate Keys'}
-          </button>
-        </div>
-      </div>
-
-      {/* ─── Pending Approval Notification Banner ─── */}
-      {!loading && !settings?.apiKey && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          padding: '14px 18px',
-          borderRadius: '12px',
-          backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#fef3c7',
-          border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a',
-          marginBottom: '20px',
-          color: isDark ? '#fbbf24' : '#b45309',
-          fontSize: '13px',
-          fontWeight: 600,
-          boxShadow: isDark ? 'none' : '0 2px 8px rgba(245, 158, 11, 0.08)',
-        }}>
-          <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-          <span>
-            {isRtl
-              ? 'حسابك في وضع المعاينة بانتظار اعتماد الإدارة. يمكنك تصفح التوثيق وتهيئة الإعدادات، وسيتم تفعيل وتوليد مفاتيح الربط الحية (API Key و Webhook Secret) تلقائياً فور اعتماد الحساب.'
-              : 'Your merchant account is in preview mode pending admin approval. You can browse the portal and explore documentation; your live API Key and Webhook Signing Secret will be generated upon approval.'}
-          </span>
-        </div>
-      )}
-
-      {/* ─── Hero Banner ─── */}
-      <div style={{
-        ...card(),
-        background: isDark
-          ? 'linear-gradient(135deg, rgba(37,99,235,0.12), rgba(6,182,212,0.08))'
-          : 'linear-gradient(135deg, #2563eb, #0ea5e9)',
-        border: isDark ? '1px solid rgba(37,99,235,0.25)' : 'none',
-        padding: 'clamp(14px, 3.5vw, 24px)',
-        marginBottom: '20px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '14px',
-        overflow: 'hidden',
-        position: 'relative',
-      }}>
-        {/* Decorative elements */}
-        <div style={{ position: 'absolute', top: '-20px', right: isRtl ? 'auto' : '-20px', left: isRtl ? '-20px' : 'auto', width: '100px', height: '100px', borderRadius: '50%', background: 'rgba(255,255,255,0.06)' }} />
-        <div style={{ position: 'absolute', bottom: '-40px', right: isRtl ? 'auto' : '80px', left: isRtl ? '80px' : 'auto', width: '140px', height: '140px', borderRadius: '50%', background: 'rgba(255,255,255,0.04)' }} />
-        <div style={{ position: 'absolute', top: '10px', left: isRtl ? 'auto' : '40%', right: isRtl ? '40%' : 'auto', width: '60px', height: '60px', borderRadius: '50%', background: 'rgba(255,255,255,0.03)' }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', position: 'relative', zIndex: 1, minWidth: 0, flex: 1 }}>
-          <div style={{
-            width: '42px', height: '42px', borderRadius: '12px',
-            background: isDark ? 'rgba(37,99,235,0.25)' : 'rgba(255,255,255,0.2)',
-            backdropFilter: 'blur(10px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            border: isDark ? '1px solid rgba(56,189,248,0.15)' : '1px solid rgba(255,255,255,0.25)',
             flexShrink: 0,
           }}>
-            <Braces size={22} color={isDark ? '#38bdf8' : 'white'} />
+            <Code2 size={19} color="white" />
           </div>
           <div style={{ minWidth: 0 }}>
-            <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0, color: isDark ? '#e0f2fe' : 'white' }}>
-              {isRtl ? 'واجهة برمجة REST API' : 'REST API Integration'}
-            </h3>
-            <p style={{ fontSize: '12px', color: isDark ? '#7dd3fc' : 'rgba(255,255,255,0.85)', margin: '4px 0 0 0', lineHeight: 1.45 }}>
-              {isRtl
-                ? 'إنشاء جلسات دفع، تلقي ردود الويب هوك، والتحقق من حالة المعاملات برمجياً.'
-                : 'Create checkout sessions, receive webhook callbacks, and verify transaction status programmatically.'}
+            <h2 style={{ fontSize: '20px', fontWeight: 800, color: textPrimary, margin: 0, letterSpacing: '-0.3px' }}>
+              {isRtl ? 'بوابة المطورين' : 'Developer Portal'}
+            </h2>
+            <p style={{ fontSize: '12.5px', color: textSecondary, margin: '2px 0 0 0' }}>
+              {isRtl ? 'المفاتيح، الويب هوك، تطبيق الكاشف، والتوثيق' : 'Keys, webhook, detector app and API reference'}
             </p>
           </div>
         </div>
+        <button
+          onClick={() => fetchSettings(true)}
+          disabled={refreshing}
+          style={{
+            display: 'flex', alignItems: 'center', gap: '7px', padding: '8px 14px',
+            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+            borderRadius: '10px', fontSize: '12.5px', fontWeight: 600,
+            cursor: refreshing ? 'wait' : 'pointer', color: textPrimary,
+            opacity: refreshing ? 0.7 : 1,
+          }}
+        >
+          <RefreshCw size={14} style={refreshing ? { animation: 'spin 1s linear infinite' } : {}} />
+          {refreshing ? (isRtl ? 'جاري التحديث...' : 'Refreshing...') : (isRtl ? 'تحديث' : 'Refresh')}
+        </button>
+      </div>
 
-        {/* Quick stats */}
-        <div style={{ display: 'flex', gap: '8px', position: 'relative', zIndex: 1, flexWrap: 'wrap' }}>
-          {[
-            { label: 'API', value: settings?.apiKey ? (isRtl ? 'مُفعّل' : 'Active') : (isRtl ? 'معلّق' : 'Pending'), color: settings?.apiKey ? '#34d399' : '#fbbf24' },
-            { label: 'Webhook', value: settings?.webhookSecret ? (isRtl ? 'مُهيّأ' : 'Configured') : (isRtl ? 'معلّق' : 'Pending'), color: settings?.webhookSecret ? '#34d399' : '#fbbf24' },
-          ].map((s, i) => (
-            <div key={i} style={{
-              padding: '6px 12px',
-              backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.15)',
-              borderRadius: '8px',
-              backdropFilter: 'blur(10px)',
-              border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.2)',
-              textAlign: 'center',
-              minWidth: '70px',
-            }}>
-              <div style={{ fontSize: '10.5px', fontWeight: 600, color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.7)', marginBottom: '2px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {s.label}
-              </div>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: s.color }}>
-                {s.value}
-              </div>
-            </div>
-          ))}
+      {/* ─── Setup status ─── */}
+      <div style={{ ...card({ padding: 'clamp(13px, 2.5vw, 16px)' }), marginBottom: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '11px', flexWrap: 'wrap' }}>
+          <Activity size={15} color={accent} />
+          <h3 style={{ fontSize: '13px', fontWeight: 700, color: textPrimary, margin: 0 }}>
+            {isRtl ? 'حالة الربط' : 'Setup status'}
+          </h3>
+          <span style={{ fontSize: '11.5px', color: textMuted }}>
+            {isRtl ? 'ما يلزم لتشغيل مدفوعات حقيقية، وما هو جاهز الآن.' : 'What live payments need, and what is already in place.'}
+          </span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '9px' }}>
+          {setupItem({
+            icon: <Key size={13} />,
+            title: isRtl ? 'مفتاح API' : 'API key',
+            status: apiKeyReady ? pill('ok', isRtl ? 'نشط' : 'Active') : pill('warn', isRtl ? 'غير متاح' : 'Not issued'),
+            detail: apiKeyReady
+              ? (isRtl ? 'جاهز لاستخدامه من الخادم فقط.' : 'Ready. Use it from your server only.')
+              : (isRtl ? 'يظهر بعد اعتماد الحساب.' : 'Appears once your account is approved.'),
+            action: apiKeyReady ? undefined : textLink(isRtl ? 'التفاصيل' : 'Details', '#credentials'),
+          })}
+          {setupItem({
+            icon: <Webhook size={13} />,
+            title: isRtl ? 'الويب هوك' : 'Webhook',
+            status: webhookReady
+              ? (lastDelivery && !lastDelivery.isSuccess ? pill('warn', isRtl ? 'آخر تسليم فشل' : 'Last delivery failed') : pill('ok', isRtl ? 'مضبوط' : 'Configured'))
+              : pill('warn', isRtl ? 'غير مضبوط' : 'Not set'),
+            detail: webhookReady
+              ? (lastDelivery
+                ? (isRtl
+                  ? `آخر تسليم ${lastDelivery.isSuccess ? 'نجح' : 'فشل'} ${timeAgo(lastDelivery.createdAt)}`
+                  : `Last delivery ${lastDelivery.isSuccess ? 'succeeded' : 'failed'} ${timeAgo(lastDelivery.createdAt)}`)
+                : (isRtl ? 'لم يُرسل أي حدث بعد.' : 'No event delivered yet.'))
+              : (isRtl ? 'لا يوجد رابط مستقبِل محفوظ.' : 'No receiver URL saved yet.'),
+            action: webhookReady ? undefined : textLink(isRtl ? 'اضبط الويب هوك' : 'Set up webhook', '#settings/webhooks'),
+          })}
+          {setupItem({
+            icon: <Smartphone size={13} />,
+            title: isRtl ? 'جهاز الكاشف' : 'Detector',
+            status: detectorListenerOff
+              ? pill('warn', isRtl ? 'إشعارات مغلقة' : 'Notifications off')
+              : detectorOnline ? pill('ok', isRtl ? 'متصل' : 'Connected') : pill('off', isRtl ? 'غير متصل' : 'Not connected'),
+            detail: latestDevice
+              ? `${latestDevice.name || latestDevice.deviceId} · ${timeAgo(latestDevice.lastSeenAt)}`
+              : (isRtl ? 'لم يتم تسجيل هاتف بعد.' : 'No phone enrolled yet.'),
+            action: textLink(isRtl ? 'تطبيق الكاشف' : 'Detector app', '#detector-app'),
+          })}
+          {setupItem({
+            icon: <Zap size={13} />,
+            title: isRtl ? 'اختبار حقيقي' : 'Live test',
+            status: apiKeyReady ? pill('ok', isRtl ? 'جاهز' : 'Ready') : pill('off', isRtl ? 'بانتظار المفتاح' : 'Needs a key'),
+            detail: isRtl ? 'إنشاء جلسة دفع تجريبية من هنا.' : 'Create a real checkout session below.',
+            action: textLink(isRtl ? 'جرّب الآن' : 'Test now', '#live-test'),
+          })}
         </div>
       </div>
 
-      {/* ─── API Key ─── */}
-      <SecretField
-        label={isRtl ? 'مفتاح API التجاري الحي' : 'Live Merchant API Key'}
-        sublabel={isRtl ? 'أرسل في ترويسة Authorization: Bearer <KEY>' : 'Pass in Authorization: Bearer <KEY> header'}
-        value={apiKey}
-        show={showApiKey}
-        setShow={(next) => {
-          if (next) {
-            void ensureRevealedCredentials().then((creds) => {
-              if (creds?.apiKey) setShowApiKey(true);
-            });
-          } else {
-            setShowApiKey(false);
-          }
-        }}
-        copied={copiedKey}
-        onCopy={() => {
-          void ensureRevealedCredentials().then((creds) => {
-            if (creds?.apiKey) handleCopy(creds.apiKey, 'key');
-          });
-        }}
-        icon={<Key size={18} color="white" />}
-        iconBg="linear-gradient(135deg, #2563eb, #3b82f6)"
-        iconColor="#2563eb"
-        valueColor="#4ade80"
-      />
+      {/* ─── API credentials ─── */}
+      <div id="credentials" style={{ ...card(), marginBottom: '16px', scrollMarginTop: '80px' }}>
+        {sectionHead(
+          <Key size={16} color="white" />,
+          'linear-gradient(135deg, #2563eb, #3b82f6)',
+          isRtl ? 'بيانات الاعتماد' : 'API credentials',
+          isRtl ? 'للخادم فقط. لا تضعها في المتصفح أو تطبيق الهاتف.' : 'Server-side only. Never ship these in browser or mobile code.',
+          <button
+            onClick={handleRotateKeys}
+            disabled={!apiKeyReady}
+            title={!apiKeyReady ? (isRtl ? 'المفاتيح غير مفعّلة حتى موافقة الإدارة' : 'Keys will be generated once approved by admin') : undefined}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px',
+              backgroundColor: isDark ? 'rgba(239,68,68,0.12)' : '#fef2f2',
+              border: isDark ? '1px solid rgba(239,68,68,0.3)' : '1px solid #fecaca',
+              borderRadius: '9px', fontSize: '12px', fontWeight: 700,
+              cursor: !apiKeyReady ? 'not-allowed' : 'pointer',
+              opacity: !apiKeyReady ? 0.5 : 1,
+              color: isDark ? '#f87171' : '#dc2626',
+            }}
+          >
+            <RotateCcw size={13} />
+            {isRtl ? 'تدوير المفاتيح' : 'Rotate keys'}
+          </button>,
+        )}
 
-      {/* ─── Webhook Secret ─── */}
-      <SecretField
-        label={isRtl ? 'مفتاح توقيع HMAC للويب هوك' : 'Webhook HMAC Signing Secret'}
-        sublabel={isRtl ? 'للتحقق من ترويسة X-Instapay-Signature' : 'Verify X-Instapay-Signature header on callbacks'}
-        value={webhookSecret}
-        show={showWebhookSecret}
-        setShow={(next) => {
-          if (next) {
-            void ensureRevealedCredentials().then((creds) => {
-              if (creds?.webhookSecret) setShowWebhookSecret(true);
-            });
-          } else {
-            setShowWebhookSecret(false);
-          }
-        }}
-        copied={copiedSecret}
-        onCopy={() => {
-          void ensureRevealedCredentials().then((creds) => {
-            if (creds?.webhookSecret) handleCopy(creds.webhookSecret, 'secret');
-          });
-        }}
-        icon={<Lock size={18} color="white" />}
-        iconBg="linear-gradient(135deg, #d97706, #f59e0b)"
-        iconColor="#d97706"
-        valueColor="#fbbf24"
-      />
+        {!apiKeyReady && (
+          <div style={{
+            display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px', marginBottom: '14px',
+            borderRadius: '10px',
+            backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#fef3c7',
+            border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a',
+            color: isDark ? '#fbbf24' : '#b45309', fontSize: '12.5px', fontWeight: 600, lineHeight: 1.55,
+          }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <span>
+              {isRtl
+                ? 'حسابك في وضع المعاينة بانتظار اعتماد الإدارة. يمكنك تصفح البوابة والتوثيق، وسيتم توليد مفتاح API وسر الويب هوك تلقائياً فور الاعتماد.'
+                : 'Your account is in preview mode pending admin approval. You can browse the portal and documentation; your API key and webhook secret are generated automatically on approval.'}
+            </span>
+          </div>
+        )}
 
-      {/* ─── Two-column: Simulator + cURL ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: '16px', marginBottom: '20px' }}>
-        {/* Simulator */}
-        <div style={{ ...card() }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-            <div style={{
-              width: '34px', height: '34px', borderRadius: '10px',
-              background: 'linear-gradient(135deg, #10b981, #059669)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
-              flexShrink: 0,
-            }}>
-              <Zap size={16} color="white" />
+        {credentialRow({
+          id: 'api-key',
+          label: isRtl ? 'مفتاح API الحي' : 'Live API key',
+          hint: 'Authorization: Bearer <KEY>',
+          value: apiKey,
+          emptyText: isRtl ? 'لم يُنشأ بعد' : 'Not created yet',
+          shown: showApiKey,
+          onToggle: (next) => {
+            if (next) {
+              void ensureRevealedCredentials().then((creds) => { if (creds?.apiKey) setShowApiKey(true); });
+            } else {
+              setShowApiKey(false);
+            }
+          },
+          copied: copiedKey,
+          onCopy: () => { void ensureRevealedCredentials().then((creds) => { if (creds?.apiKey) handleCopy(creds.apiKey, 'key'); }); },
+          icon: <Key size={12} color="white" />,
+          iconBackground: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+          valueColor: '#4ade80',
+        })}
+
+        {credentialRow({
+          id: 'webhook-secret',
+          label: isRtl ? 'سر توقيع الويب هوك' : 'Webhook signing secret',
+          hint: 'X-Instapay-Signature',
+          value: webhookSecret,
+          emptyText: isRtl ? 'لم يُنشأ بعد' : 'Not created yet',
+          shown: showWebhookSecret,
+          onToggle: (next) => {
+            if (next) {
+              void ensureRevealedCredentials().then((creds) => { if (creds?.webhookSecret) setShowWebhookSecret(true); });
+            } else {
+              setShowWebhookSecret(false);
+            }
+          },
+          copied: copiedSecret,
+          onCopy: () => { void ensureRevealedCredentials().then((creds) => { if (creds?.webhookSecret) handleCopy(creds.webhookSecret, 'secret'); }); },
+          icon: <Lock size={12} color="white" />,
+          iconBackground: 'linear-gradient(135deg, #d97706, #f59e0b)',
+          valueColor: '#fbbf24',
+        })}
+      </div>
+
+      {/* ─── Webhook endpoint ─── */}
+      <div id="webhook" style={{ ...card(), marginBottom: '16px', scrollMarginTop: '80px' }}>
+        {sectionHead(
+          <Webhook size={16} color="white" />,
+          'linear-gradient(135deg, #0ea5e9, #06b6d4)',
+          isRtl ? 'رابط الويب هوك' : 'Webhook endpoint',
+          isRtl ? 'إلى أين نرسل الأحداث الموقعة، وهل وصل آخر حدث.' : 'Where signed payment events are sent, and whether the last one arrived.',
+          webhookReady
+            ? <a href="#settings/webhooks" style={{
+                padding: '7px 12px', borderRadius: '9px', fontSize: '12px', fontWeight: 700, textDecoration: 'none',
+                color: textPrimary, backgroundColor: isDark ? '#1e293b' : '#ffffff',
+                border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+              }}>{isRtl ? 'تغيير الرابط' : 'Change URL'}</a>
+            : undefined,
+        )}
+
+        {webhookReady ? (
+          <>
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
+              <div style={{
+                flex: 1, minWidth: 0, ...terminalBg, padding: '9px 12px',
+                fontFamily: "'JetBrains Mono', 'Fira Code', monospace", fontSize: '12px',
+                color: isDark ? '#e2e8f0' : '#cbd5e1', display: 'flex', alignItems: 'center',
+                overflowX: 'auto', wordBreak: 'break-all',
+              }}>
+                {webhookUrl}
+              </div>
+              {copyButton(() => handleCopyValue(webhookUrl, 'webhook-url'), copiedValue === 'webhook-url')}
             </div>
-            <div>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: textPrimary, margin: 0 }}>
-                {isRtl ? 'أداة إنشاء جلسة دفع حقيقية' : 'Live checkout tool'}
-              </h3>
-              <p style={{ fontSize: '11.5px', color: textSecondary, margin: '2px 0 0 0' }}>
-                {isRtl ? 'تنشئ جلسة حقيقية وتحجز حصة؛ لا تحاكي تحويلاً بنكياً ولا تفعّل التجربة تلقائياً.' : 'Creates real pending sessions and reserves quota. Does not simulate a bank payment or activate your trial.'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+              {lastDelivery ? (
+                lastDelivery.isSuccess
+                  ? pill('ok', isRtl ? 'آخر تسليم نجح' : 'Last delivery succeeded')
+                  : pill('warn', isRtl ? 'آخر تسليم فشل' : 'Last delivery failed')
+              ) : pill('off', isRtl ? 'لا تسليمات بعد' : 'No deliveries yet')}
+              <span style={{ fontSize: '11.5px', color: textSecondary }}>
+                {lastDelivery
+                  ? `${lastDelivery.event}${lastDelivery.statusCode ? ` · HTTP ${lastDelivery.statusCode}` : ''} · ${timeAgo(lastDelivery.createdAt)}`
+                  : (isRtl ? 'سيظهر هنا أول حدث يُرسل بعد أول عملية دفع.' : 'The first event appears here after the first payment.')}
+              </span>
+            </div>
+          </>
+        ) : (
+          <div style={{
+            ...subcard({ padding: '14px' }),
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap',
+          }}>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary, margin: '0 0 3px 0' }}>
+                {isRtl ? 'لا يوجد رابط مستقبِل محفوظ' : 'No receiver URL saved'}
+              </p>
+              <p style={{ fontSize: '12px', color: textSecondary, margin: 0, lineHeight: 1.5 }}>
+                {isRtl ? 'أضف رابط HTTPS عاماً لخادمك حتى تصلك إشعارات الدفع.' : 'Add a public HTTPS URL on your server so payment events reach you.'}
               </p>
             </div>
+            <a href="#settings/webhooks" style={{
+              padding: '8px 14px', borderRadius: '9px', fontSize: '12px', fontWeight: 700, textDecoration: 'none',
+              backgroundColor: '#0284c7', color: '#ffffff', whiteSpace: 'nowrap',
+            }}>{isRtl ? 'ضبط الويب هوك' : 'Set up webhook'}</a>
+          </div>
+        )}
+      </div>
+
+      {/* ─── Detector app ─── */}
+      <div id="detector-app" style={{ ...card(), marginBottom: '16px', scrollMarginTop: '80px' }}>
+        {sectionHead(
+          <Smartphone size={16} color="white" />,
+          'linear-gradient(135deg, #8b5cf6, #6366f1)',
+          isRtl ? 'تطبيق الكاشف' : 'Detector app',
+          isRtl ? 'تطبيق أندرويد يقرأ إشعارات إنستاباي وفودافون كاش ويرسلها لنا.' : 'The Android app that reads InstaPay and Vodafone Cash notifications and reports them here.',
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
+            {latestDevice ? (
+              <>
+                {detectorListenerOff
+                  ? pill('warn', isRtl ? 'متصل بدون إذن الإشعارات' : 'Online, notifications off')
+                  : detectorOnline ? pill('ok', isRtl ? 'متصل' : 'Connected') : pill('off', isRtl ? 'غير متصل' : 'Offline')}
+                <span style={{ fontSize: '12.5px', color: textPrimary, fontWeight: 600 }}>
+                  {latestDevice.name || latestDevice.deviceId}
+                </span>
+                <span style={{ fontSize: '11.5px', color: textSecondary }}>
+                  {isRtl ? 'آخر ظهور' : 'Last seen'} {timeAgo(latestDevice.lastSeenAt)}
+                  {latestDevice.appVersion ? ` · v${latestDevice.appVersion}` : ''}
+                </span>
+              </>
+            ) : (
+              <>
+                {pill('warn', isRtl ? 'لم يُسجَّل هاتف' : 'No phone enrolled')}
+                <span style={{ fontSize: '12px', color: textSecondary }}>
+                  {isRtl ? 'ثبّت التطبيق على هاتف يستقبل إشعارات الدفع.' : 'Install the app on the phone that receives your payment notifications.'}
+                </span>
+              </>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <a
+              href="/releases/nilepay-merchant.apk"
+              download="NilePay-Merchant.apk"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '8px 14px',
+                borderRadius: '9px', fontSize: '12px', fontWeight: 700, textDecoration: 'none',
+                background: 'linear-gradient(135deg, #2563eb, #4f46e5)', color: '#ffffff', whiteSpace: 'nowrap',
+              }}
+            >
+              <Download size={14} />
+              {isRtl ? 'تحميل APK' : 'Download APK'}
+            </a>
+            <a href="#detector/" style={{
+              display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '8px 14px',
+              borderRadius: '9px', fontSize: '12px', fontWeight: 700, textDecoration: 'none',
+              color: textPrimary, backgroundColor: isDark ? '#1e293b' : '#ffffff',
+              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1', whiteSpace: 'nowrap',
+            }}>
+              {isRtl ? 'حالة الكاشف' : 'Detector health'}
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* ─── Live checkout test ─── */}
+      <div id="live-test" style={{ ...card(), marginBottom: '16px', scrollMarginTop: '80px' }}>
+        {sectionHead(
+          <Zap size={16} color="white" />,
+          `linear-gradient(135deg, ${BRAND.green}, #059669)`,
+          isRtl ? 'اختبار جلسة دفع حقيقية' : 'Test a live checkout',
+          isRtl ? 'ينشئ جلسة حقيقية ويحجز حصة من خطتك. لا يحاكي تحويلاً بنكياً ولا يفعّل التجربة.' : 'Creates a real pending session and reserves plan quota. It does not simulate a bank payment or activate your trial.',
+        )}
+
+        <form onSubmit={handleRunSimulator}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px', marginBottom: '12px' }}>
+            <div>
+              <label style={labelStyle}>{isRtl ? 'المبلغ (ج.م)' : 'Amount (EGP)'}</label>
+              <input
+                type="number"
+                step="0.01"
+                value={testAmount}
+                onChange={(e) => setTestAmount(e.target.value)}
+                style={{ ...inputStyle, fontWeight: 600, fontFamily: "'JetBrains Mono', 'Fira Code', monospace" }}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>
+                {testPaymentMethod === 'VODAFONE_CASH'
+                  ? (isRtl ? 'محفظة المرسل' : 'Sender wallet')
+                  : (isRtl ? 'معرّف إنستاباي للمرسل' : 'Sender InstaPay handle')}
+              </label>
+              <input type="text" value={testSender} onChange={(e) => setTestSender(e.target.value)} style={inputStyle} />
+            </div>
+            <div>
+              <label style={labelStyle}>{isRtl ? 'ملاحظة / مرجع' : 'Note / reference'}</label>
+              <input type="text" value={testNote} onChange={(e) => setTestNote(e.target.value)} style={inputStyle} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={labelStyle}>{isRtl ? 'طريقة الدفع' : 'Payment method'}</label>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {(['INSTAPAY', 'VODAFONE_CASH'] as const).map((method) => {
+                  const active = testPaymentMethod === method;
+                  return (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() => {
+                        setTestPaymentMethod(method);
+                        setTestSender(method === 'VODAFONE_CASH' ? '01062090731' : 'customer@instapay');
+                      }}
+                      style={{
+                        flex: '0 1 220px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                        padding: '8px 14px', fontSize: '12px', fontWeight: 600, borderRadius: '10px', cursor: 'pointer',
+                        border: active ? '1px solid #38bdf8' : (isDark ? '1px solid #334155' : '1px solid #cbd5e1'),
+                        backgroundColor: active ? (isDark ? 'rgba(56, 189, 248, 0.14)' : '#eff6ff') : (isDark ? '#0f172a' : '#ffffff'),
+                        color: textPrimary,
+                      }}
+                    >
+                      <PaymentMethodLogo method={method} size={16} showLabel isRtl={isRtl} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
-          <div style={{ marginBottom: 14, fontSize: 12, color: textSecondary, lineHeight: 1.6 }}>
-            <p>{isRtl ? 'عند انقطاع الاتصال، تبقى المحاولة محفوظة على هذا الجهاز. أعد نفس البيانات، أو راجع المعاملات قبل بدء محاولة جديدة.' : 'If the connection fails, this device keeps the saved attempt. Retry the same details, or check Transactions before starting another attempt.'}</p>
-            <button type="button" disabled={simLoading} onClick={() => { if (window.confirm(isRtl ? 'هل راجعت المعاملات؟ قد تكون المحاولة السابقة قد نجحت. مسح المحاولة المحفوظة يسمح بإنشاء جلسة جديدة.' : 'Have you checked Transactions? The previous request may have succeeded. Resetting permits a new live session.')) { try { clearLiveCheckoutAttempt(localStorage, settings?.id); } catch { showToast?.('error', 'Could not clear saved attempt.'); } } }} style={{ background: 'transparent', border: '1px solid #64748b', color: textPrimary, borderRadius: 8, padding: '8px 10px' }}>{isRtl ? 'مسح المحاولة بعد المراجعة' : 'Reset saved attempt after review'}</button>
-          </div>
-          <form onSubmit={handleRunSimulator}>
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 18, color: textPrimary, fontSize: 13, lineHeight: 1.6 }}>
-              <input type="checkbox" checked={liveAcknowledged} onChange={e => setLiveAcknowledged(e.target.checked)} style={{ width: 18, minWidth: 18, marginTop: 4 }} />
-              <span>{isRtl ? 'أفهم أن هذه جلسة حقيقية وقد تستهلك حصة خطتي. للتعلم دون دفع، استخدم المثال المحلي في دليل التكامل.' : 'I understand this creates a real session and may consume my plan allowance. For learning without payments, use the local mock in the integration guide.'}</span>
-            </label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '18px' }}>
-              {/* Amount */}
+          {/* Product items stay available but out of the way */}
+          <details style={{
+            ...subcard({ padding: '10px 13px' }),
+            marginBottom: '12px',
+          }}>
+            <summary style={{ cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: textPrimary }}>
+              {isRtl ? 'تفاصيل المنتجات والفئة' : 'Product items and category'}
+              <span style={{ color: textMuted, fontWeight: 500 }}>
+                {' — '}
+                {useProductOrder
+                  ? (isRtl
+                    ? `مضمّنة: ${testItems.length} منتج بمجموع ${formatMoney(testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0), isRtl)}`
+                    : `included: ${testItems.length} items · ${formatMoney(testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0), isRtl)}`)
+                  : (isRtl ? 'غير مضمّنة' : 'not included')}
+              </span>
+            </summary>
+            <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  {isRtl ? 'المبلغ (ج.م)' : 'Amount (EGP)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={testAmount}
-                  onChange={(e) => setTestAmount(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    borderRadius: '10px',
-                    border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                    color: textPrimary,
-                    outline: 'none',
-                    transition: 'border-color 0.2s',
-                    fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                  }}
-                />
-              </div>
-
-              {/* Payment Method */}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  {isRtl ? 'طريقة الدفع' : 'Payment Method'}
-                </label>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  {(['INSTAPAY', 'VODAFONE_CASH'] as const).map((method) => {
-                    const active = testPaymentMethod === method;
-                    return (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => {
-                          setTestPaymentMethod(method);
-                          setTestSender(method === 'VODAFONE_CASH' ? '01062090731' : 'customer@instapay');
-                        }}
-                        style={{
-                          flex: 1,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          padding: '9px 12px',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          borderRadius: '10px',
-                          cursor: 'pointer',
-                          border: active
-                            ? '1px solid #38bdf8'
-                            : isDark
-                            ? '1px solid #334155'
-                            : '1px solid #cbd5e1',
-                          backgroundColor: active
-                            ? isDark
-                              ? 'rgba(56, 189, 248, 0.14)'
-                              : '#eff6ff'
-                            : isDark
-                            ? '#0f172a'
-                            : '#ffffff',
-                          color: textPrimary,
-                        }}
-                      >
-                        <PaymentMethodLogo method={method} size={18} showLabel isRtl={isRtl} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Sender */}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  {testPaymentMethod === 'VODAFONE_CASH'
-                    ? (isRtl ? 'رقم محفظة فودافون كاش للمرسل' : 'Sender Vodafone Cash Wallet')
-                    : (isRtl ? 'معرّف إنستاباي للمرسل' : 'Sender InstaPay Handle')}
-                </label>
-                <input
-                  type="text"
-                  value={testSender}
-                  onChange={(e) => setTestSender(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    fontSize: '13px',
-                    borderRadius: '10px',
-                    border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                    color: textPrimary,
-                    outline: 'none',
-                    transition: 'border-color 0.2s',
-                  }}
-                />
-              </div>
-
-              {/* Note */}
-              <div>
-                <label htmlFor="simulator-product-category" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px' }}>
+                <label htmlFor="simulator-product-category" style={labelStyle}>
                   {isRtl ? 'فئة المنتج (اختياري)' : 'Product category (optional)'}
                 </label>
-                <input id="simulator-product-category" type="text" maxLength={100} value={testCategory} onChange={event => setTestCategory(event.target.value)}
+                <input
+                  id="simulator-product-category"
+                  type="text"
+                  maxLength={100}
+                  value={testCategory}
+                  onChange={event => setTestCategory(event.target.value)}
                   placeholder={isRtl ? 'مثال: إلكترونيات، ملابس، خدمات' : 'e.g. Electronics, clothing, services'}
-                  style={{ width: '100%', padding: '10px 14px', fontSize: '13px', borderRadius: '10px', border: isDark ? '1px solid #334155' : '1px solid #cbd5e1', background: isDark ? '#0f172a' : '#ffffff', color: textPrimary }} />
+                  style={inputStyle}
+                />
               </div>
 
-              {/* Product Order Items Section */}
-              <div style={{
-                padding: '12px 14px',
-                borderRadius: '12px',
-                backgroundColor: isDark ? 'rgba(56, 189, 248, 0.05)' : '#f0f9ff',
-                border: isDark ? '1px solid rgba(56, 189, 248, 0.2)' : '1px solid #bae6fd',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, color: textPrimary, margin: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={useProductOrder}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setUseProductOrder(checked);
-                        if (checked && testItems.length > 0) {
-                          const sum = testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-                          setTestAmount(sum.toFixed(2));
-                        }
-                      }}
-                      style={{ cursor: 'pointer', accentColor: '#2563eb' }}
-                    />
-                    <ShoppingBag size={14} color="#0284c7" />
-                    <span>{isRtl ? 'تضمين تفاصيل المنتجات والكميات والأسعار' : 'Include Product Order Details (Items & Prices)'}</span>
-                  </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: textPrimary, margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={useProductOrder}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setUseProductOrder(checked);
+                    if (checked && testItems.length > 0) {
+                      const sum = testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
+                      setTestAmount(sum.toFixed(2));
+                    }
+                  }}
+                  style={{ cursor: 'pointer', accentColor: '#2563eb' }}
+                />
+                <ShoppingBag size={14} color="#0284c7" />
+                <span>{isRtl ? 'تضمين المنتجات والكميات والأسعار' : 'Include items, quantities and prices'}</span>
+              </label>
 
-                  {useProductOrder && (
+              {useProductOrder && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                  {testItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) 62px 82px 28px',
+                        gap: '6px',
+                        alignItems: 'center',
+                        backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        border: isDark ? '1px solid #334155' : '1px solid #e2e8f0',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        placeholder={isRtl ? 'اسم المنتج' : 'Item name'}
+                        value={item.name}
+                        onChange={(e) => {
+                          const updated = [...testItems];
+                          updated[idx] = { ...updated[idx], name: e.target.value };
+                          setTestItems(updated);
+                        }}
+                        style={{ ...inputStyle, padding: '5px 7px', fontSize: '11.5px', backgroundColor: 'transparent', border: isDark ? '1px solid #334155' : '1px solid #cbd5e1' }}
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        placeholder="Qty"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const qty = Math.max(1, parseInt(e.target.value) || 1);
+                          const updated = [...testItems];
+                          updated[idx] = { ...updated[idx], quantity: qty };
+                          setTestItems(updated);
+                          const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
+                          setTestAmount(sum.toFixed(2));
+                        }}
+                        style={{ ...inputStyle, padding: '5px 4px', fontSize: '11.5px', textAlign: 'center', backgroundColor: 'transparent', border: isDark ? '1px solid #334155' : '1px solid #cbd5e1' }}
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Price"
+                        value={item.unitPrice}
+                        onChange={(e) => {
+                          const price = Math.max(0, parseFloat(e.target.value) || 0);
+                          const updated = [...testItems];
+                          updated[idx] = { ...updated[idx], unitPrice: price };
+                          setTestItems(updated);
+                          const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
+                          setTestAmount(sum.toFixed(2));
+                        }}
+                        style={{ ...inputStyle, padding: '5px 4px', fontSize: '11.5px', textAlign: 'center', backgroundColor: 'transparent', border: isDark ? '1px solid #334155' : '1px solid #cbd5e1' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (testItems.length <= 1) return;
+                          const updated = testItems.filter((_, i) => i !== idx);
+                          setTestItems(updated);
+                          const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
+                          setTestAmount(sum.toFixed(2));
+                        }}
+                        disabled={testItems.length <= 1}
+                        style={{
+                          border: 'none', background: 'transparent', padding: '2px',
+                          color: testItems.length <= 1 ? textMuted : '#ef4444',
+                          cursor: testItems.length <= 1 ? 'not-allowed' : 'pointer',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}
+                        title={isRtl ? 'حذف' : 'Remove'}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -800,422 +1022,227 @@ curl -X POST ${developerApiOrigin}/api/v1/checkout/create \\
                         setTestAmount(sum.toFixed(2));
                       }}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        backgroundColor: '#2563eb',
-                        color: 'white',
-                        border: 'none',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
+                        display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 9px',
+                        borderRadius: '7px', backgroundColor: '#2563eb', color: 'white', border: 'none',
+                        fontSize: '11px', fontWeight: 600, cursor: 'pointer',
                       }}
                     >
                       <Plus size={12} />
-                      <span>{isRtl ? 'إضافة منتج' : 'Add Item'}</span>
+                      {isRtl ? 'إضافة منتج' : 'Add item'}
                     </button>
-                  )}
-                </div>
-
-                {useProductOrder && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {testItems.map((item, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '1fr 70px 85px 30px',
-                          gap: '6px',
-                          alignItems: 'center',
-                          backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                          padding: '6px 8px',
-                          borderRadius: '8px',
-                          border: isDark ? '1px solid #334155' : '1px solid #e2e8f0',
-                        }}
-                      >
-                        <input
-                          type="text"
-                          placeholder={isRtl ? 'اسم المنتج' : 'Item name'}
-                          value={item.name}
-                          onChange={(e) => {
-                            const updated = [...testItems];
-                            updated[idx] = { ...updated[idx], name: e.target.value };
-                            setTestItems(updated);
-                          }}
-                          style={{
-                            fontSize: '11.5px',
-                            padding: '4px 6px',
-                            borderRadius: '5px',
-                            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                            backgroundColor: 'transparent',
-                            color: textPrimary,
-                            outline: 'none',
-                          }}
-                        />
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                          <span style={{ fontSize: '10px', color: textSecondary }}>×</span>
-                          <input
-                            type="number"
-                            min="1"
-                            placeholder="Qty"
-                            value={item.quantity}
-                            onChange={(e) => {
-                              const qty = Math.max(1, parseInt(e.target.value) || 1);
-                              const updated = [...testItems];
-                              updated[idx] = { ...updated[idx], quantity: qty };
-                              setTestItems(updated);
-                              const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-                              setTestAmount(sum.toFixed(2));
-                            }}
-                            style={{
-                              width: '100%',
-                              fontSize: '11.5px',
-                              padding: '4px 6px',
-                              borderRadius: '5px',
-                              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                              backgroundColor: 'transparent',
-                              color: textPrimary,
-                              outline: 'none',
-                              textAlign: 'center',
-                            }}
-                          />
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder="Price"
-                            value={item.unitPrice}
-                            onChange={(e) => {
-                              const price = Math.max(0, parseFloat(e.target.value) || 0);
-                              const updated = [...testItems];
-                              updated[idx] = { ...updated[idx], unitPrice: price };
-                              setTestItems(updated);
-                              const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-                              setTestAmount(sum.toFixed(2));
-                            }}
-                            style={{
-                              width: '100%',
-                              fontSize: '11.5px',
-                              padding: '4px 6px',
-                              borderRadius: '5px',
-                              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                              backgroundColor: 'transparent',
-                              color: textPrimary,
-                              outline: 'none',
-                              textAlign: 'center',
-                            }}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (testItems.length <= 1) return;
-                            const updated = testItems.filter((_, i) => i !== idx);
-                            setTestItems(updated);
-                            const sum = updated.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-                            setTestAmount(sum.toFixed(2));
-                          }}
-                          disabled={testItems.length <= 1}
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            color: testItems.length <= 1 ? textMuted : '#ef4444',
-                            cursor: testItems.length <= 1 ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: '2px',
-                          }}
-                          title={isRtl ? 'حذف' : 'Remove'}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: '11.5px', color: textSecondary, marginTop: '2px' }}>
-                      <span>
-                        {isRtl ? 'المجموع المحسوب تلقائياً:' : 'Auto Calculated Sum:'}{' '}
-                        <strong style={{ color: '#10b981', fontFamily: 'monospace' }}>
-                          {testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0).toFixed(2)} EGP
-                        </strong>
-                      </span>
-                    </div>
+                    <span style={{ fontSize: '11.5px', color: textSecondary }}>
+                      {isRtl ? 'المجموع المحسوب:' : 'Calculated total:'}{' '}
+                      <strong style={{ color: BRAND.accent, fontFamily: 'monospace' }}>
+                        {formatMoney(testItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0), isRtl)}
+                      </strong>
+                    </span>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* Note / reference */}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: textSecondary, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  {isRtl ? 'ملاحظة / مرجع' : 'Note / Reference'}
-                </label>
-                <input
-                  type="text"
-                  value={testNote}
-                  onChange={(e) => setTestNote(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px',
-                    fontSize: '13px',
-                    borderRadius: '10px',
-                    border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                    color: textPrimary,
-                    outline: 'none',
-                    transition: 'border-color 0.2s',
+              <div style={{ borderTop: isDark ? '1px solid rgba(51,65,85,0.5)' : '1px solid #e2e8f0', paddingTop: '10px' }}>
+                <p style={{ fontSize: '11.5px', color: textSecondary, margin: '0 0 6px 0', lineHeight: 1.55 }}>
+                  {isRtl
+                    ? 'عند انقطاع الاتصال تبقى المحاولة محفوظة على هذا الجهاز. أعد نفس البيانات، أو راجع المعاملات قبل بدء محاولة جديدة.'
+                    : 'If the connection fails, this device keeps the saved attempt. Retry the same details, or check Transactions before starting another one.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={simLoading}
+                  onClick={() => {
+                    if (window.confirm(isRtl ? 'هل راجعت المعاملات؟ قد تكون المحاولة السابقة قد نجحت. مسح المحاولة المحفوظة يسمح بإنشاء جلسة جديدة.' : 'Have you checked Transactions? The previous request may have succeeded. Resetting permits a new live session.')) {
+                      try { clearLiveCheckoutAttempt(localStorage, settings?.id); } catch { showToast?.('error', 'Could not clear saved attempt.'); }
+                    }
                   }}
-                />
+                  style={{
+                    background: 'transparent', border: isDark ? '1px solid #475569' : '1px solid #cbd5e1',
+                    color: textSecondary, borderRadius: 8, padding: '6px 10px', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer',
+                  }}
+                >
+                  {isRtl ? 'مسح المحاولة بعد المراجعة' : 'Reset saved attempt after review'}
+                </button>
               </div>
             </div>
+          </details>
 
-            <button
-              type="submit"
-              disabled={simLoading || !liveAcknowledged}
-              style={{
-                width: '100%',
-                padding: '12px 20px',
-                background: simLoading
-                  ? (isDark ? '#1e293b' : '#94a3b8')
-                  : 'linear-gradient(135deg, #10b981, #059669)',
-                color: 'white',
-                fontSize: '14px',
-                fontWeight: 700,
-                borderRadius: '12px',
-                border: 'none',
-                cursor: simLoading ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                boxShadow: simLoading ? 'none' : '0 4px 14px rgba(16,185,129,0.35)',
-                transition: 'all 0.25s ease',
-              }}
-            >
-              {simLoading ? (
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', marginBottom: '12px', color: textPrimary, fontSize: '12px', lineHeight: 1.55 }}>
+            <input type="checkbox" checked={liveAcknowledged} onChange={e => setLiveAcknowledged(e.target.checked)} style={{ width: 16, minWidth: 16, marginTop: 2 }} />
+            <span>{isRtl ? 'أفهم أن هذه جلسة حقيقية وقد تستهلك حصة خطتي.' : 'I understand this creates a real session and may consume my plan allowance.'}</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={simLoading || !liveAcknowledged}
+            style={{
+              width: '100%', padding: '11px 20px',
+              background: simLoading ? (isDark ? '#1e293b' : '#94a3b8') : `linear-gradient(135deg, ${BRAND.green}, #059669)`,
+              color: 'white', fontSize: '13.5px', fontWeight: 700, borderRadius: '11px', border: 'none',
+              cursor: simLoading ? 'wait' : (liveAcknowledged ? 'pointer' : 'not-allowed'),
+              opacity: !liveAcknowledged && !simLoading ? 0.6 : 1,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+            }}
+          >
+            {simLoading ? (
+              <>
+                <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                {isRtl ? 'جاري الإنشاء...' : 'Creating...'}
+              </>
+            ) : (
+              <>
+                <Zap size={15} />
+                {isRtl ? 'إنشاء جلسة دفع حقيقية' : 'Create live checkout'}
+              </>
+            )}
+          </button>
+        </form>
+
+        {simResult && (
+          <div style={{
+            marginTop: '14px', padding: '13px 14px',
+            backgroundColor: isDark ? 'rgba(16,185,129,0.1)' : '#f0fdf4',
+            border: isDark ? '1px solid rgba(16,185,129,0.25)' : '1px solid #bbf7d0',
+            borderRadius: '12px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '9px', flexWrap: 'wrap', gap: '8px' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 700, color: isDark ? BRAND.soft : '#166534' }}>
+                <CheckCircle2 size={15} />
+                {isRtl ? 'تم إنشاء الجلسة' : 'Checkout created'}
+              </span>
+              <a
+                href={simResult.checkoutUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px',
+                  color: isDark ? '#38bdf8' : '#2563eb', fontWeight: 700, textDecoration: 'none',
+                  padding: '4px 10px', borderRadius: '7px',
+                  backgroundColor: isDark ? 'rgba(56,189,248,0.1)' : '#eff6ff',
+                }}
+              >
+                {isRtl ? 'فتح صفحة الدفع' : 'Open checkout'} <ArrowRight size={12} style={{ transform: isRtl ? 'scaleX(-1)' : undefined }} />
+              </a>
+            </div>
+            <div style={{
+              ...terminalBg, padding: '9px 12px', fontSize: '11.5px',
+              fontFamily: "'JetBrains Mono', 'Fira Code', monospace", color: '#94a3b8', overflowX: 'auto',
+            }}>
+              <span style={{ color: '#64748b' }}>session:</span>{' '}
+              <span style={{ color: '#4ade80' }}>{simResult.sessionId}</span>
+              {simResult.productCategory && <><br /><span style={{ color: '#64748b' }}>{isRtl ? 'الفئة:' : 'category:'}</span>{' '}<span style={{ color: '#cbd5e1' }}>{simResult.productCategory}</span></>}
+              {simResult.items && simResult.items.length > 0 && (
                 <>
-                  <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
-                  {isRtl ? 'جاري الإنشاء...' : 'Creating...'}
-                </>
-              ) : (
-                <>
-                  <Zap size={15} />
-                  {isRtl ? 'إنشاء جلسة دفع حقيقية' : 'Create live checkout'}
+                  <br />
+                  <span style={{ color: '#64748b' }}>{isRtl ? 'المنتجات:' : 'items:'}</span>{' '}
+                  <span style={{ color: '#fbbf24' }}>
+                    {simResult.items.map((it: any) => `${it.name} (×${it.quantity})`).join(' + ')}
+                  </span>
                 </>
               )}
-            </button>
-          </form>
-
-          {/* Simulator Result */}
-          {simResult && (
-            <div style={{
-              marginTop: '18px',
-              padding: '18px',
-              backgroundColor: isDark ? 'rgba(16,185,129,0.1)' : '#f0fdf4',
-              border: isDark ? '1px solid rgba(16,185,129,0.25)' : '1px solid #bbf7d0',
-              borderRadius: '14px',
-              animation: 'fadeIn 0.3s ease-out',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: isDark ? '#34d399' : '#166534' }}>
-                  <CheckCircle2 size={15} />
-                  {isRtl ? 'تم الإنشاء' : 'Checkout Created'}
-                </span>
-                <a
-                  href={simResult.checkoutUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '12px',
-                    color: isDark ? '#38bdf8' : '#2563eb',
-                    fontWeight: 700,
-                    textDecoration: 'none',
-                    padding: '4px 10px',
-                    borderRadius: '8px',
-                    backgroundColor: isDark ? 'rgba(56,189,248,0.1)' : '#eff6ff',
-                    transition: 'all 0.2s',
-                  }}
-                >
-                  {isRtl ? 'فتح صفحة الدفع' : 'Open Checkout'} <ExternalLink size={12} />
-                </a>
-              </div>
-              <div style={{
-                ...terminalBg,
-                padding: '10px 14px',
-                fontSize: '11.5px',
-                fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                color: '#94a3b8',
-                overflowX: 'auto',
-              }}>
-                <span style={{ color: '#64748b' }}>session:</span>{' '}
-                <span style={{ color: '#4ade80' }}>{simResult.sessionId}</span>
-                {simResult.productCategory && <><br /><span style={{ color: '#64748b' }}>{isRtl ? 'الفئة:' : 'category:'}</span>{' '}<span style={{ color: '#cbd5e1' }}>{simResult.productCategory}</span></>}
-                {simResult.items && simResult.items.length > 0 && (
-                  <>
-                    <br />
-                    <span style={{ color: '#64748b' }}>{isRtl ? 'المنتجات:' : 'items:'}</span>{' '}
-                    <span style={{ color: '#fbbf24' }}>
-                      {simResult.items.map((it: any) => `${it.name} (×${it.quantity})`).join(' + ')}
-                    </span>
-                  </>
-                )}
-                <br />
-                <span style={{ color: '#64748b' }}>url:</span>{' '}
-                <span style={{ color: '#38bdf8' }}>{simResult.checkoutUrl}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* cURL Quick Start */}
-        <div style={{ ...card() }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{
-                width: '34px', height: '34px', borderRadius: '10px',
-                background: 'linear-gradient(135deg, #8b5cf6, #a78bfa)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(139,92,246,0.3)',
-                flexShrink: 0,
-              }}>
-                <Terminal size={16} color="white" />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '15px', fontWeight: 700, color: textPrimary, margin: 0 }}>
-                  {isRtl ? 'البدء السريع — cURL' : 'Quick Start — cURL'}
-                </h3>
-                <p style={{ fontSize: '11.5px', color: textSecondary, margin: '2px 0 0 0' }}>
-                  {isRtl ? 'إنشاء جلسة دفع عبر الطرفية' : 'Create checkout via terminal'}
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => handleCopy(curlSnippet, 'snippet')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: isDark ? 'rgba(139,92,246,0.12)' : '#f5f3ff',
-                color: isDark ? '#a78bfa' : '#7c3aed',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-            >
-              {copiedSnippet ? <Check size={12} /> : <Clipboard size={12} />}
-              {copiedSnippet ? (isRtl ? 'تم!' : 'Copied!') : (isRtl ? 'نسخ' : 'Copy')}
-            </button>
-          </div>
-
-          {/* Terminal window */}
-          <div style={{
-            ...terminalBg,
-            overflow: 'hidden',
-          }}>
-            {/* Terminal header bar */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 12px',
-              borderBottom: isDark ? '1px solid #1e293b' : '1px solid rgba(255,255,255,0.05)',
-              backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.15)',
-            }}>
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#ef4444' }} />
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#f59e0b' }} />
-              <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e' }} />
-              <span style={{ marginLeft: '8px', fontSize: '10.5px', color: '#64748b', fontFamily: "'JetBrains Mono', monospace" }}>
-                bash — checkout/create
-              </span>
-            </div>
-            <pre style={{
-              padding: '12px 14px',
-              fontSize: '11px',
-              color: '#cbd5e1',
-              fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-              margin: 0,
-              overflowX: 'auto',
-              lineHeight: 1.6,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-            }}>
-              {curlSnippet}
-            </pre>
-          </div>
-
-          {/* API Endpoints Reference */}
-          <div style={{ marginTop: '16px' }}>
-            <h4 style={{ fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {isRtl ? 'نقاط النهاية المتاحة' : 'Available Endpoints'}
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {[
-                { method: 'POST', path: '/api/v1/checkout/create', desc: isRtl ? 'إنشاء جلسة دفع' : 'Create checkout session' },
-                { method: 'GET', path: '/api/v1/checkout/status', desc: isRtl ? 'التحقق من حالة الجلسة عبر المعرّف' : 'Check session status by sessionId' },
-                { method: 'GET', path: '/api/v1/checkout/snippets', desc: isRtl ? 'توليد أمثلة الشيفرة البرمجية' : 'Code snippets generator' },
-                { method: 'POST', path: 'Merchant Webhook', desc: isRtl ? 'إشعار توقيع HMAC-SHA256' : 'Signed HMAC-SHA256 event' },
-              ].map((ep, i) => (
-                <div
-                  key={i}
-                  style={{
-                    ...subcard({ padding: '8px 12px' }),
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{
-                      fontSize: '9.5px',
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: '5px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      backgroundColor: ep.method === 'POST'
-                        ? (isDark ? 'rgba(16,185,129,0.15)' : '#d1fae5')
-                        : (isDark ? 'rgba(56,189,248,0.15)' : '#dbeafe'),
-                      color: ep.method === 'POST'
-                        ? (isDark ? '#34d399' : '#059669')
-                        : (isDark ? '#38bdf8' : '#2563eb'),
-                    }}>
-                      {ep.method}
-                    </span>
-                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: textPrimary, fontFamily: "'JetBrains Mono', monospace" }}>
-                      {ep.path}
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '10.5px', color: textMuted }}>
-                    {ep.desc}
-                  </span>
-                </div>
-              ))}
+              <br />
+              <span style={{ color: '#64748b' }}>url:</span>{' '}
+              <span style={{ color: '#38bdf8' }}>{simResult.checkoutUrl}</span>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* ─── Documentation & Integration Support ─── */}
-      <DocumentationSection
-        apiKey={settings?.apiKey}
-        webhookSecret={settings?.webhookSecret}
-        onRequireRealKeys={async () => {
-          const creds = await ensureRevealedCredentials();
-          return Boolean(creds?.apiKey && !creds.apiKey.includes('•'));
-        }}
-        showToast={showToast}
-      />
+      {/* ─── Quick start ─── */}
+      <div id="quickstart" style={{ ...card(), marginBottom: '16px', scrollMarginTop: '80px' }}>
+        {sectionHead(
+          <Terminal size={16} color="white" />,
+          'linear-gradient(135deg, #8b5cf6, #a78bfa)',
+          isRtl ? 'أول طلب' : 'First request',
+          isRtl ? 'طلب واحد من خادمك ينشئ جلسة دفع. احتفظ بمفتاح Idempotency-Key لإعادة المحاولة.' : 'One request from your server creates a checkout. Keep the Idempotency-Key for retries.',
+          <button
+            onClick={() => handleCopy(curlSnippet, 'snippet')}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 12px',
+              borderRadius: '9px', border: 'none',
+              backgroundColor: isDark ? 'rgba(139,92,246,0.12)' : '#f5f3ff',
+              color: isDark ? '#a78bfa' : '#7c3aed', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            {copiedSnippet ? <Check size={13} /> : <Clipboard size={13} />}
+            {copiedSnippet ? (isRtl ? 'تم' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}
+          </button>,
+        )}
+
+        <div style={{ ...terminalBg, overflow: 'hidden' }}>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px',
+            borderBottom: isDark ? '1px solid #1e293b' : '1px solid rgba(255,255,255,0.05)',
+            backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.15)',
+          }}>
+            <Globe size={11} color="#64748b" />
+            <span style={{ fontSize: '10.5px', color: '#64748b', fontFamily: "'JetBrains Mono', monospace" }} dir="ltr">
+              checkout-create.sh
+            </span>
+          </div>
+          <pre style={{
+            padding: '12px 14px', fontSize: '11px', color: '#cbd5e1',
+            fontFamily: "'JetBrains Mono', 'Fira Code', monospace", margin: 0,
+            overflowX: 'auto', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+          }} dir="ltr">
+            {curlSnippet}
+          </pre>
+        </div>
+
+        <details style={{ marginTop: '12px', ...subcard({ padding: '10px 13px' }) }}>
+          <summary style={{ cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: textPrimary }}>
+            {isRtl ? 'كل نقاط النهاية' : 'All endpoints'}
+          </summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '11px' }}>
+            {[
+              { method: 'POST', path: '/api/v1/checkout/create', desc: isRtl ? 'إنشاء جلسة دفع' : 'Create checkout session' },
+              { method: 'GET', path: '/api/v1/checkout/status', desc: isRtl ? 'حالة الجلسة عبر sessionId' : 'Check session status by sessionId' },
+              { method: 'GET', path: '/api/v1/checkout/snippets', desc: isRtl ? 'توليد أمثلة الشيفرة' : 'Code snippets generator' },
+              { method: 'POST', path: 'Merchant Webhook', desc: isRtl ? 'حدث موقّع HMAC-SHA256' : 'Signed HMAC-SHA256 event' },
+            ].map((ep, i) => (
+              <div
+                key={i}
+                style={{
+                  ...subcard({ padding: '7px 11px' }),
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  gap: '8px', flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                  <span style={{
+                    fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px',
+                    fontFamily: "'JetBrains Mono', monospace",
+                    backgroundColor: ep.method === 'POST'
+                      ? (isDark ? 'rgba(16,185,129,0.15)' : '#d1fae5')
+                      : (isDark ? 'rgba(56,189,248,0.15)' : '#dbeafe'),
+                    color: ep.method === 'POST'
+                      ? (isDark ? BRAND.soft : '#059669')
+                      : (isDark ? '#38bdf8' : '#2563eb'),
+                  }}>
+                    {ep.method}
+                  </span>
+                  <span style={{ fontSize: '11.5px', fontWeight: 600, color: textPrimary, fontFamily: "'JetBrains Mono', monospace", overflowWrap: 'anywhere' }} dir="ltr">
+                    {ep.path}
+                  </span>
+                  {copyButton(() => handleCopyValue(ep.path, `endpoint-${i}`), copiedValue === `endpoint-${i}`, true)}
+                </div>
+                <span style={{ fontSize: '10.5px', color: textMuted }}>{ep.desc}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      </div>
+
+      {/* ─── API reference ─── */}
+      <div id="docs" style={{ scrollMarginTop: '80px' }}>
+        <DocumentationSection
+          apiKey={settings?.apiKey}
+          webhookSecret={settings?.webhookSecret}
+          onRequireRealKeys={async () => {
+            const creds = await ensureRevealedCredentials();
+            return Boolean(creds?.apiKey && !creds.apiKey.includes('•'));
+          }}
+          showToast={showToast}
+        />
+      </div>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { calculateHmacSha256 } from '../utils/cryptoUtils';
 import { apiOrigin, apiUrl } from '../services/api';
+import { BRAND } from '../theme/brand';
 
 interface DocumentationSectionProps {
   apiKey?: string;
@@ -651,67 +652,33 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
   };
 
   return (
-    <div style={{ marginTop: '36px', direction: isRtl ? 'rtl' : 'ltr' }}>
-      <MerchantIntegrationGuide baseUrl={baseUrl} />
-      <p style={{ color: textSecondary, fontSize: 13 }}>{isRtl ? 'الأمثلة التالية تشرح البروتوكول فقط؛ المشروع القابل للتحميل يضيف التخزين الدائم ومنع التكرار والتنفيذ الذري. لا تُعد الأمثلة حزم SDK منشورة.' : 'The snippets below illustrate the protocol. The downloadable project adds durable storage, deduplication and atomic fulfillment. These are code examples, not published SDK packages.'}</p>
-      {/* ─── Main Section Header Banner ─── */}
-      <div style={{
-        ...cardStyle({ padding: '24px 28px' }),
-        background: isDark
-          ? 'linear-gradient(135deg, rgba(139,92,246,0.12), rgba(56,189,248,0.08))'
-          : 'linear-gradient(135deg, #f5f3ff, #f0f9ff)',
-        border: isDark ? '1px solid rgba(139,92,246,0.3)' : '1px solid #ddd6fe',
-        marginBottom: '20px',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+    <div id="api-reference" style={{ direction: isRtl ? 'rtl' : 'ltr', scrollMarginTop: '80px' }}>
+      {/* ─── Section header ─── */}
+      <div style={{ ...cardStyle({ padding: '18px 20px' }), marginBottom: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '11px', minWidth: 0 }}>
             <div style={{
-              width: '48px', height: '48px', borderRadius: '14px',
+              width: '32px', height: '32px', borderRadius: '9px',
               background: 'linear-gradient(135deg, #8b5cf6, #6366f1)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 4px 16px rgba(139,92,246,0.35)',
-              flexShrink: 0,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
             }}>
-              <BookOpen size={24} color="white" />
+              <BookOpen size={16} color="white" />
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: textPrimary, margin: 0 }}>
-                  {isRtl ? 'التوثيق ودعم التكامل' : 'Documentation & Integration Support'}
-                </h3>
-                <span style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '2px 8px',
-                  borderRadius: '20px',
-                  backgroundColor: isDark ? 'rgba(56,189,248,0.2)' : '#e0f2fe',
-                  color: isDark ? '#38bdf8' : '#0284c7',
-                  border: isDark ? '1px solid rgba(56,189,248,0.3)' : '1px solid #bae6fd',
-                }}>
-                  v1.0 REST
-                </span>
-                <span style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '2px 8px',
-                  borderRadius: '20px',
-                  backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7',
-                  color: isDark ? '#34d399' : '#15803d',
-                  border: isDark ? '1px solid rgba(16,185,129,0.3)' : '1px solid #bbf7d0',
-                }}>
-                  HMAC-SHA256 Signed
-                </span>
-              </div>
-              <p style={{ fontSize: '13px', color: textSecondary, margin: '4px 0 0 0', lineHeight: 1.5 }}>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 700, color: textPrimary, margin: 0 }}>
+                {isRtl ? 'مرجع API والتوثيق' : 'API reference'}
+              </h3>
+              <p style={{ fontSize: '12.5px', color: textSecondary, margin: '3px 0 0 0', lineHeight: 1.5 }}>
                 {isRtl
-                  ? 'جميع استدعاءات API موثقة بأمثلة كاملة. تحقق من التوقيعات باستخدام HMAC-SHA256 مع مفتاح الويب هوك أعلاه.'
-                  : 'All API calls are documented with full examples. Verify webhook signatures using HMAC-SHA256 with your webhook secret above.'}
+                  ? 'كل استدعاء موثّق بأمثلة كاملة، وتوقيع الويب هوك بـ HMAC-SHA256.'
+                  : 'Every call documented with full examples; webhook signatures use HMAC-SHA256.'}
               </p>
             </div>
           </div>
 
+
           {/* Quick toggle to show real keys in documentation examples */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={async () => {
                 if (!useRealKeys && !isValidApiKey && onRequireRealKeys) {
@@ -732,9 +699,9 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                 backgroundColor: useRealKeys
                   ? (isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7')
                   : (isDark ? '#1e293b' : '#ffffff'),
-                color: useRealKeys ? (isDark ? '#34d399' : '#15803d') : textSecondary,
+                color: useRealKeys ? (isDark ? BRAND.soft : '#15803d') : textSecondary,
                 border: useRealKeys
-                  ? '1px solid #10b981'
+                  ? `1px solid ${BRAND.green}`
                   : `1px solid ${borderColor}`,
                 transition: 'all 0.2s ease',
               }}
@@ -893,7 +860,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                     onClick={() => copyToClipboard(baseUrl, 'baseurl')}
                     style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}
                   >
-                    {copiedId === 'baseurl' ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
+                    {copiedId === 'baseurl' ? <Check size={14} color={BRAND.soft} /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
@@ -921,12 +888,12 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                   justifyContent: 'space-between',
                   alignItems: 'center',
                 }}>
-                  <span>Authorization: Bearer {displayApiKey.slice(0, 14)}...</span>
+                  <span dir="ltr" style={{ textAlign: 'start' }}>Authorization: Bearer {displayApiKey.slice(0, 14)}...</span>
                   <button
                     onClick={() => copyToClipboard(`Authorization: Bearer ${displayApiKey}`, 'authheader')}
                     style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}
                   >
-                    {copiedId === 'authheader' ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
+                    {copiedId === 'authheader' ? <Check size={14} color={BRAND.soft} /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
@@ -942,7 +909,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
             border: isDark ? '1px solid rgba(16,185,129,0.25)' : '1px solid #bbf7d0',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <ShieldCheck size={20} color="#10b981" />
+              <ShieldCheck size={20} color={BRAND.green} />
               <h4 style={{ fontSize: '15px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? 'قائمة الأمان وأفضل ممارسات الإنتاج' : 'Security & Production Best Practices Checklist'}
               </h4>
@@ -961,7 +928,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                   backgroundColor: isDark ? '#162033' : '#ffffff',
                   border: `1px solid ${borderColor}`,
                 }}>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#10b981', marginBottom: '4px' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: BRAND.accent, marginBottom: '4px' }}>
                     ✓ {item.title}
                   </div>
                   <div style={{ fontSize: '11.5px', color: textSecondary, lineHeight: 1.5 }}>
@@ -1033,7 +1000,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                     {isRtl ? 'إنشاء جلسة دفع جديدة (إنستاباي أو فودافون كاش) والحصول على رابط الدفع' : 'Creates an InstaPay or Vodafone Cash payment session with dynamic checkout & deep link URLs.'}
                   </p>
                 </div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', padding: '4px 10px', borderRadius: '20px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: BRAND.soft, backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', padding: '4px 10px', borderRadius: '20px' }}>
                   201 Created
                 </span>
               </div>
@@ -1112,7 +1079,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                       onClick={() => copyToClipboard(curlCreateCode, 'curlcreate')}
                       style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                     >
-                      {copiedId === 'curlcreate' ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                      {copiedId === 'curlcreate' ? <Check size={13} color={BRAND.soft} /> : <Copy size={13} />}
                       <span>{copiedId === 'curlcreate' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
                   </div>
@@ -1151,7 +1118,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                       }, null, 2), 'rescreate')}
                       style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                     >
-                      {copiedId === 'rescreate' ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                      {copiedId === 'rescreate' ? <Check size={13} color={BRAND.soft} /> : <Copy size={13} />}
                       <span>{copiedId === 'rescreate' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
                   </div>
@@ -1208,7 +1175,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                       onClick={() => copyToClipboard(`curl -X GET "${baseUrl}/api/v1/checkout/status?sessionId=cmt_8f1b2c3d4e5f6a7b" \\\n  -H "Authorization: Bearer ${displayApiKey}"`, 'curlstatus')}
                       style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                     >
-                      {copiedId === 'curlstatus' ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                      {copiedId === 'curlstatus' ? <Check size={13} color={BRAND.soft} /> : <Copy size={13} />}
                       <span>{copiedId === 'curlstatus' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
                   </div>
@@ -1250,7 +1217,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                       }, null, 2), 'resstatus')}
                       style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                     >
-                      {copiedId === 'resstatus' ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                      {copiedId === 'resstatus' ? <Check size={13} color={BRAND.soft} /> : <Copy size={13} />}
                       <span>{copiedId === 'resstatus' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
                   </div>
@@ -1527,7 +1494,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px', flexWrap: 'wrap' }}>
               <div style={{
                 width: '36px', height: '36px', borderRadius: '10px',
-                background: 'linear-gradient(135deg, #10b981, #06b6d4)',
+                background: `linear-gradient(135deg, ${BRAND.green}, #06b6d4)`,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 flexShrink: 0,
               }}>
@@ -1644,14 +1611,14 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '4px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#34d399' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: BRAND.soft }}>
                       {isRtl ? 'التوقيع المحسوب (Computed X-Instapay-Signature):' : 'Computed X-Instapay-Signature Header:'}
                     </span>
                     <button
                       onClick={() => copyToClipboard(`v1=${calculatedSignature}`, 'calculatedsig')}
                       style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                     >
-                      {copiedId === 'calculatedsig' ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
+                      {copiedId === 'calculatedsig' ? <Check size={12} color={BRAND.soft} /> : <Copy size={12} />}
                       <span>{copiedId === 'calculatedsig' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
                   </div>
@@ -1702,7 +1669,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                         backgroundColor: verifyResult
                           ? (isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7')
                           : (isDark ? 'rgba(239,68,68,0.2)' : '#fee2e2'),
-                        color: verifyResult ? '#10b981' : '#ef4444',
+                        color: verifyResult ? BRAND.accent : '#ef4444',
                         whiteSpace: 'nowrap',
                       }}>
                         {verifyResult ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
@@ -1813,7 +1780,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                   cursor: 'pointer',
                   backgroundColor: isDark ? '#1e293b' : '#ffffff',
                   border: `1px solid ${borderColor}`,
-                  color: copiedId === `code_${codeType}_${selectedLang}` ? '#34d399' : textPrimary,
+                  color: copiedId === `code_${codeType}_${selectedLang}` ? BRAND.soft : textPrimary,
                 }}
               >
                 {copiedId === `code_${codeType}_${selectedLang}` ? <Check size={14} /> : <Copy size={14} />}
@@ -1864,7 +1831,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
             </h4>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
               {[
-                { id: 'confirmed', label: 'payment.confirmed', color: '#10b981', desc: isRtl ? 'تأكيد الدفع التام بالمبلغ المطلوب' : 'Full payment matched' },
+                { id: 'confirmed', label: 'payment.confirmed', color: BRAND.accent, desc: isRtl ? 'تأكيد الدفع التام بالمبلغ المطلوب' : 'Full payment matched' },
                 { id: 'underpaid', label: 'payment.underpaid', color: '#f59e0b', desc: isRtl ? 'تحويل مبلغ أقل من المطلوب' : 'Customer sent less than amount' },
                 { id: 'overpaid', label: 'payment.overpaid', color: '#8b5cf6', desc: isRtl ? 'تحويل مبلغ أكبر من المطلوب' : 'Customer sent more than amount' },
                 { id: 'subscription', label: 'subscription.payment_confirmed', color: '#38bdf8', desc: isRtl ? 'تجديد اشتراك باقة التاجر' : 'Merchant plan subscription renewed' },
@@ -1905,7 +1872,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
                   onClick={() => copyToClipboard(JSON.stringify(webhookPayloadExamples[selectedEvent], null, 2), `payload_${selectedEvent}`)}
                   style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
                 >
-                  {copiedId === `payload_${selectedEvent}` ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                  {copiedId === `payload_${selectedEvent}` ? <Check size={13} color={BRAND.soft} /> : <Copy size={13} />}
                   <span>{copiedId === `payload_${selectedEvent}` ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ JSON' : 'Copy JSON')}</span>
                 </button>
               </div>
@@ -1936,7 +1903,7 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
               {[
                 { status: 'PENDING', desc: isRtl ? 'الجلسة مفتوحة وبانتظار قيام العميل بالتحويل' : 'Awaiting customer transfer', color: '#f59e0b', bg: isDark ? 'rgba(245,158,11,0.15)' : '#fef3c7' },
-                { status: 'PAID', desc: isRtl ? 'تم استلام المبلغ المطابق وتأكيد الدفع' : 'Exact amount matched & verified', color: '#10b981', bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7' },
+                { status: 'PAID', desc: isRtl ? 'تم استلام المبلغ المطابق وتأكيد الدفع' : 'Exact amount matched & verified', color: BRAND.accent, bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7' },
                 { status: 'UNDERPAID', desc: isRtl ? 'قام العميل بتحويل مبلغ أقل من المطلوب' : 'Received amount is less than expected', color: '#f97316', bg: isDark ? 'rgba(249,115,22,0.15)' : '#ffedd5' },
                 { status: 'OVERPAID', desc: isRtl ? 'قام العميل بتحويل مبلغ أكبر من المطلوب' : 'Received amount exceeds expected', color: '#8b5cf6', bg: isDark ? 'rgba(139,92,246,0.15)' : '#ede9fe' },
                 { status: 'EXPIRED', desc: isRtl ? 'انتهت مدة صلاحية الجلسة قبل الدفع' : 'Session timed out before receipt', color: '#ef4444', bg: isDark ? 'rgba(239,68,68,0.15)' : '#fee2e2' },
@@ -2013,6 +1980,21 @@ curl -X POST "${baseUrl}/api/v1/checkout/create" \\
           </div>
         </div>
       )}
+
+      {/* ─── Long-form guide, collapsed so it does not push the page down ─── */}
+      <details style={{ ...cardStyle({ padding: '14px 18px' }), marginTop: '16px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 700, color: textPrimary }}>
+          {isRtl
+            ? 'دليل التكامل الكامل — من الطلب حتى التسليم (٦ خطوات)'
+            : 'Complete integration guide — from order to fulfillment (6 steps)'}
+        </summary>
+        <p style={{ color: textSecondary, fontSize: 12.5, margin: '10px 0 0', lineHeight: 1.6 }}>
+          {isRtl
+            ? 'الأمثلة التالية تشرح البروتوكول فقط؛ المشروع القابل للتحميل يضيف التخزين الدائم ومنع التكرار والتنفيذ الذري. لا تُعد الأمثلة حزم SDK منشورة.'
+            : 'The snippets below illustrate the protocol. The downloadable project adds durable storage, deduplication and atomic fulfillment. These are code examples, not published SDK packages.'}
+        </p>
+        <MerchantIntegrationGuide baseUrl={baseUrl} />
+      </details>
     </div>
   );
 }

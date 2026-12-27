@@ -12,6 +12,14 @@ import {
 } from '../services/webhookService.js'
 import { validateWebhookUrlDns, createPinnedDnsLookup } from '../lib/urlValidator.js'
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return 'invalid-url'
+  }
+}
+
 let workerInterval: NodeJS.Timeout | null = null
 let isProcessing = false
 
@@ -21,6 +29,8 @@ let isProcessing = false
 async function retrySingleWebhook(log: {
   id: string
   clientId: string
+  sessionId?: string | null
+  statusChangedAt?: Date | null
   url: string
   event?: string
   payload: string
@@ -29,6 +39,34 @@ async function retrySingleWebhook(log: {
   deliveryLockedUntil?: Date | null
   client: { webhookSecret: string | null }
 }) {
+  // A claimed row can still be overtaken while it waits for the network: if a
+  // newer status for the same checkout has already been queued or delivered, this
+  // delivery would move the merchant backwards.
+  if (log.sessionId && log.statusChangedAt) {
+    const newer = await db.webhookLog.findFirst({
+      where: {
+        clientId: log.clientId,
+        sessionId: log.sessionId,
+        statusChangedAt: { gt: log.statusChangedAt },
+        id: { not: log.id },
+      },
+      select: { id: true, event: true },
+    }).catch(() => null)
+    if (newer) {
+      await db.webhookLog.update({
+        where: { id: log.id },
+        data: {
+          nextAttemptAt: null,
+          deliveryLockedUntil: null,
+          outcomeKnown: true,
+          response: `Superseded by ${newer.event}`,
+        },
+      })
+      console.log(`[Webhook Worker] Skipped log ${log.id}: superseded by ${newer.event}`)
+      return
+    }
+  }
+
   const nextAttemptNumber = log.attempt + 1
   const timestamp = Math.floor(Date.now() / 1000)
   // Retries represent the same event. Keep this stable so merchant-side
@@ -69,7 +107,7 @@ async function retrySingleWebhook(log: {
 
     if (!nextAttemptAt) {
       console.error(
-        `[SECURITY ALERT] [webhookRetryWorker] Webhook delivery permanently exhausted all retries on secret resolution failure for log ${log.id} (client ${log.clientId}, url ${log.url}, event ${log.event || 'unknown'}). Manual key repair and resend required.`
+        `[SECURITY ALERT] [webhookRetryWorker] Webhook delivery permanently exhausted all retries on secret resolution failure for log ${log.id} (client ${log.clientId}, host ${hostOf(log.url)}, event ${log.event || 'unknown'}). Manual key repair and resend required.`
       )
     }
     return
@@ -143,7 +181,7 @@ async function retrySingleWebhook(log: {
   }
 
   console.log(
-    `[Webhook Worker] Retried log ${log.id} (attempt ${nextAttemptNumber}) to ${log.url} -> ${
+    `[Webhook Worker] Retried log ${log.id} (attempt ${nextAttemptNumber}) to ${hostOf(log.url)} -> ${
       isSuccess ? 'SUCCESS' : `FAILED (${statusCode || responseBody})`
     }`
   )
@@ -218,7 +256,11 @@ export async function processDueWebhookRetries() {
 
 /** Process newly committed outbox rows without waiting for the poll interval. */
 export function kickWebhookWorker() {
-  void processDueWebhookRetries()
+  // Never leave the promise floating: an unhandled rejection here would take the
+  // whole API process down, and the retry cycle is not worth a crash.
+  void processDueWebhookRetries().catch((err) => {
+    console.error('[Webhook Worker] Kick cycle error:', err)
+  })
 }
 
 /**
@@ -228,7 +270,9 @@ export function startWebhookRetryWorker(intervalMs = 30000) {
   if (workerInterval) return
   console.log(`[Webhook Worker] Started background retry worker (interval: ${intervalMs}ms)`)
   workerInterval = setInterval(() => {
-    void processDueWebhookRetries()
+    void processDueWebhookRetries().catch((err) => {
+      console.error('[Webhook Worker] Interval cycle error:', err)
+    })
   }, intervalMs)
 }
 

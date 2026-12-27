@@ -27,6 +27,7 @@ import { authApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import './LoginPage.css';
+import { BRAND } from '../theme/brand';
 
 interface LoginPageProps {
   onLogin: () => void;
@@ -816,7 +817,7 @@ export function LoginPage({ onLogin, showToast }: LoginPageProps) {
                           style={{
                             background: 'rgba(16, 185, 129, 0.12)',
                             border: '1px solid rgba(16, 185, 129, 0.35)',
-                            color: '#10b981',
+                            color: BRAND.accent,
                             fontSize: '11px',
                             fontWeight: 700,
                             padding: '3px 9px',
@@ -958,7 +959,7 @@ export function LoginPage({ onLogin, showToast }: LoginPageProps) {
                               gap: '10px',
                             }}
                           >
-                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#10b981' }}>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: BRAND.accent }}>
                               {lang === 'ar'
                                 ? 'خطوات استخراج رابط الدفع (IPN Link) من تطبيق إنستاباي:'
                                 : 'How to get your IPN Payment Link from the InstaPay App:'}
@@ -1115,7 +1116,7 @@ export function LoginPage({ onLogin, showToast }: LoginPageProps) {
                         minHeight: '38px',
                         padding: '8px 14px',
                         backgroundColor: registerOtpSent ? 'rgba(16, 185, 129, 0.15)' : '#2563eb',
-                        border: registerOtpSent ? '1px solid #10b981' : 'none',
+                        border: registerOtpSent ? `1px solid ${BRAND.green}` : 'none',
                         borderRadius: '9px',
                         color: registerOtpSent ? 'var(--auth-success)' : '#ffffff',
                         fontSize: '12.5px',

@@ -1179,7 +1179,6 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                         ) {
                             Text(
                                 stringResource(when {
-                                    payment.status == "PENDING_VERIFICATION" -> R.string.vodafone_review_hint
                                     payment.source == "unmatched" -> R.string.payment_unmatched_hint
                                     else -> R.string.payment_review_hint
                                 }),
@@ -1459,11 +1458,8 @@ private fun HealthHeader(notificationAccess: Boolean) {
     }
 }
 
-private fun hasNotificationAccess(context: android.content.Context): Boolean {
-    val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-    val component = ComponentName(context, com.nilepay.merchant.detection.InstaPayNotificationListener::class.java)
-    return enabled.split(':').any { ComponentName.unflattenFromString(it) == component }
-}
+private fun hasNotificationAccess(context: android.content.Context): Boolean =
+    com.nilepay.merchant.detection.NotificationAccess.isEnabled(context)
 
 @Composable
 private fun HealthCheckRow(icon: ImageVector, title: String, detail: String, healthy: Boolean) {

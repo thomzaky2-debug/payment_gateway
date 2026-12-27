@@ -4,6 +4,8 @@
  */
 
 import { receiptOrderNumber } from './receiptDetails';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
+import { BRAND } from '../theme/brand';
 export interface PrintableReceiptItem {
   name: string;
   quantity: number;
@@ -63,7 +65,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
   const isExpired = data.status === 'EXPIRED';
   const isPending = data.status === 'PENDING';
 
-  const statusColor = isConfirmed ? '#34d399' : isExpired ? '#fbbf24' : isPending ? '#38bdf8' : '#f87171';
+  const statusColor = isConfirmed ? BRAND.soft : isExpired ? '#fbbf24' : isPending ? '#38bdf8' : '#f87171';
   const statusBg = isConfirmed
     ? 'rgba(16, 185, 129, 0.18)'
     : isExpired
@@ -173,13 +175,13 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
                   <div style="min-width: 0;">
                     <div style="font-weight: 700; color: #f8fafc; word-break: break-word;">${escapeHtml(it.name)}</div>
                     <div style="font-size: 10.5px; color: #94a3b8; margin-top: 1px;">
-                      <span>${isRtl ? 'سعر القطعة:' : 'Unit price:'} <strong style="color: #f8fafc; font-family: monospace;">${Number(it.unitPrice).toFixed(2)} EGP</strong></span>
+                      <span>${isRtl ? 'سعر القطعة:' : 'Unit price:'} <strong style="color: #f8fafc; font-family: monospace;">${formatMoney(Number(it.unitPrice), isRtl)}</strong></span>
                     </div>
                   </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-align: ${isRtl ? 'left' : 'right'};">
                   <span style="padding: 2px 7px; border-radius: 5px; background-color: rgba(56, 189, 248, 0.12); color: #38bdf8; font-size: 11px; font-weight: 700; font-family: monospace;">×${Number(it.quantity) || 0}</span>
-                  <span style="font-family: monospace; color: #10b981; font-weight: 800; font-size: 12.5px;">${(Number(it.totalPrice ?? Number(it.quantity) * Number(it.unitPrice)) || 0).toFixed(2)} EGP</span>
+                  <span style="font-family: monospace; color: ${BRAND.green}; font-weight: 800; font-size: 12.5px;">${(Number(it.totalPrice ?? Number(it.quantity) * Number(it.unitPrice)) || 0).toFixed(2)} {currencyLabel(isRtl)}</span>
                 </div>
               </div>
             `
@@ -188,7 +190,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
           </div>
           <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(51, 65, 85, 0.6); display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
             <span style="color: #94a3b8; font-weight: 600;">${isRtl ? 'إجمالي المنتجات المطلوب تحويله:' : 'Order Total to Transfer:'}</span>
-            <span style="font-size: 15px; font-weight: 900; color: #10b981; font-family: monospace;">${Number(data.amountEgp || 0).toFixed(2)} EGP</span>
+            <span style="font-size: 15px; font-weight: 900; color: ${BRAND.green}; font-family: monospace;">${Number(data.amountEgp || 0).toFixed(2)} {currencyLabel(isRtl)}</span>
           </div>
         </div>
       `
@@ -282,7 +284,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
         .amount-display {
           font-size: 32px;
           font-weight: 900;
-          color: ${isConfirmed ? '#10b981' : '#f8fafc'};
+          color: ${isConfirmed ? BRAND.accent : '#f8fafc'};
           font-family: monospace;
           letter-spacing: -0.5px;
           line-height: 1.1;
@@ -338,7 +340,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
         }
         .val-green {
           font-family: monospace;
-          color: #10b981;
+          color: #059669;
           font-weight: 800;
         }
         .seal-footer {
@@ -383,7 +385,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
         <div class="amount-section">
           <div class="status-badge">${escapeHtml(data.status)}</div>
           <div class="amount-display">
-            ${data.amountEgp.toFixed(2)} <span>EGP</span>
+            ${formatAmount(data.amountEgp)} <span>{currencyLabel(isRtl)}</span>
           </div>
           <p class="subtitle">
             ${escapeHtml(
@@ -505,7 +507,7 @@ export function saveReceiptAsPdf(data: PrintableReceiptData, isRtl: boolean = fa
         <!-- Official NilePay Verification Seal -->
         <div class="seal-footer">
           <div class="seal-brand">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke=BRAND.green stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             <span>NilePay Verified Receipt</span>
           </div>
           <span>${isRtl ? 'إيصال رسمي معتمد • تشفير إلكتروني' : 'Official Cryptographically Stamped'}</span>

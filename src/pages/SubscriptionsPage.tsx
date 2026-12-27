@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import {
   RefreshCw,
   Plus,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { customerSubscriptionsApi, authApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
+import { BRAND } from '../theme/brand';
 import { useTheme } from '../context/ThemeContext';
 
 interface SubscriptionsPageProps {
@@ -409,7 +411,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   };
 
   const formatEgp = (amount: number) => {
-    return `${(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP`;
+    return formatMoney(amount || 0, isRtl);
   };
 
   const formatDate = (dateStr: string | null | undefined) => {
@@ -426,7 +428,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       case 'ACTIVE':
       case 'PAID':
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5', color: '#10b981', border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5', color: BRAND.green, border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0' }}>
             <CheckCircle2 size={12} />
             {status}
           </span>
@@ -614,7 +616,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               gap: '6px',
               padding: '9px 18px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, #10b981, #059669)',
+              background: `linear-gradient(135deg, ${BRAND.green}, #059669)`,
               border: 'none',
               color: '#ffffff',
               fontSize: '13px',
@@ -630,13 +632,13 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       </div>
 
       {/* ─── 4 Metrics Cards ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
         <div style={{ backgroundColor: bgCard, border: `1px solid ${borderCard}`, borderRadius: '16px', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '8px', boxShadow: isDark ? '0 4px 15px rgba(0,0,0,0.3)' : '0 2px 8px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: textSecondary }}>
               {isRtl ? 'المشتركون النشطون' : 'Active Subscribers'}
             </span>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: BRAND.green, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <UserCheck size={16} />
             </div>
           </div>
@@ -861,7 +863,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 gap: '6px',
                 padding: '8px 14px',
                 borderRadius: '8px',
-                backgroundColor: '#10b981',
+                backgroundColor: BRAND.green,
                 border: 'none',
                 color: '#ffffff',
                 fontSize: '12.5px',
@@ -982,7 +984,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                             <button
                               onClick={() => handleTogglePause(sub)}
                               disabled={actionLoading}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: sub.status === 'PAUSED' ? '#10b981' : '#f59e0b', cursor: 'pointer' }}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: sub.status === 'PAUSED' ? BRAND.green : '#f59e0b', cursor: 'pointer' }}
                               title={sub.status === 'PAUSED' ? (isRtl ? 'استئناف الاشتراك' : 'Resume') : (isRtl ? 'إيقاف مؤقت' : 'Pause')}
                             >
                               {sub.status === 'PAUSED' ? <Play size={13} /> : <Pause size={13} />}
@@ -1178,7 +1180,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           {formatDate(inv.dueDate)}
                         </div>
                         {inv.paidAt && (
-                          <div style={{ fontSize: '11px', color: '#10b981', fontWeight: 600 }}>
+                          <div style={{ fontSize: '11px', color: BRAND.accent, fontWeight: 600 }}>
                             {isRtl ? 'تم الدفع في: ' : 'Paid: '}{formatDate(inv.paidAt)}
                           </div>
                         )}
@@ -1196,7 +1198,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           {inv.checkoutUrl && (
                             <button
                               onClick={() => copyToClipboard(inv.checkoutUrl, inv.id)}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: copiedId === inv.id ? '#10b981' : textPrimary, cursor: 'pointer' }}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: copiedId === inv.id ? BRAND.green : textPrimary, cursor: 'pointer' }}
                               title={isRtl ? 'نسخ رابط الدفع المباشر' : 'Copy Direct Checkout URL'}
                             >
                               {copiedId === inv.id ? <Check size={13} /> : <Copy size={13} />}
@@ -1456,7 +1458,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   <span style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 700, color: textSecondary }}>
                     {isRtl ? 'المبلغ المطلوب' : 'AMOUNT DUE'}
                   </span>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#10b981', fontFamily: 'monospace' }}>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: BRAND.accent, fontFamily: 'monospace' }}>
                     {formatEgp(selectedInvoice.amountEgp)}
                   </div>
                 </div>
@@ -1506,8 +1508,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </div>
                 {selectedInvoice.paidAt && (
                   <div>
-                    <span style={{ color: '#10b981', fontSize: '11px', display: 'block' }}>{isRtl ? 'تم الدفع في:' : 'Paid At:'}</span>
-                    <strong style={{ color: '#10b981', fontFamily: 'monospace' }}>{formatDate(selectedInvoice.paidAt)}</strong>
+                    <span style={{ color: BRAND.accent, fontSize: '11px', display: 'block' }}>{isRtl ? 'تم الدفع في:' : 'Paid At:'}</span>
+                    <strong style={{ color: BRAND.accent, fontFamily: 'monospace' }}>{formatDate(selectedInvoice.paidAt)}</strong>
                   </div>
                 )}
               </div>
@@ -1576,7 +1578,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
             {/* Header */}
             <div style={{ padding: '18px 24px', borderBottom: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: BRAND.green, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
                   <UserCheck size={20} />
                 </div>
                 <div>
@@ -1664,7 +1666,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
           <div style={{ backgroundColor: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', width: '100%', maxWidth: '540px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column' }}>
             <div style={{ padding: '18px 24px', borderBottom: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Plus size={18} style={{ color: '#10b981' }} />
+                <Plus size={18} style={{ color: BRAND.accent }} />
                 <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: textPrimary }}>
                   {isRtl ? 'إنشاء اشتراك دوري جديد' : 'New Recurring Subscription'}
                 </h3>
@@ -1745,7 +1747,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   <option value="">{isRtl ? 'خطة مخصصة (حدد المبلغ والفترة يدوياً)' : 'Custom Amount & Interval'}</option>
                   {plans.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} — {p.amountEgp} EGP ({p.billingInterval})
+                      {p.name} — {formatMoney(p.amountEgp, isRtl)} ({p.billingInterval})
                     </option>
                   ))}
                 </select>
@@ -1811,7 +1813,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: '#10b981', border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : 'pointer' }}
+                  style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : 'pointer' }}
                 >
                   {actionLoading ? (isRtl ? 'جاري الحفظ...' : 'Saving...') : (isRtl ? 'إنشاء الاشتراك' : 'Create Subscription')}
                 </button>

@@ -79,9 +79,12 @@ mobileRouter.get('/config', (req: Request, res: Response) => {
   const requestedApp = typeof req.query.app === 'string' ? req.query.app.toLowerCase() : null
   const requestedVersion = typeof req.query.version === 'string' ? req.query.version : null
 
+  // The merchant APK carries the detector too and asks as `app=merchant`, so the
+  // floor has to hold for both names — a detector-only floor would never reach
+  // the phone that needs it. 1.4.0 is the current release.
   const minVersions: Record<string, string> = {
-    merchant: process.env.MIN_VERSION_MERCHANT || '1.0.0',
-    detector: process.env.MIN_VERSION_DETECTOR || '1.0.0',
+    merchant: process.env.MIN_VERSION_MERCHANT || '1.4.0',
+    detector: process.env.MIN_VERSION_DETECTOR || '1.4.0',
     admin: process.env.MIN_VERSION_ADMIN || '1.0.0',
   }
 

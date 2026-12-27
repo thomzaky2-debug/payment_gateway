@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 import confetti from 'canvas-confetti';
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useDevicePlatform } from '../hooks/useDevicePlatform';
 import { useTheme } from '../context/ThemeContext';
+import { BRAND } from '../theme/brand';
 import { useLanguage } from '../context/LanguageContext';
 import { apiOrigin, apiUrl } from '../services/api';
 import { saveReceiptAsPdf } from '../utils/receiptPdf';
@@ -117,9 +119,13 @@ interface CheckoutData {
   paymentMethod?: 'INSTAPAY' | 'VODAFONE_CASH';
   canChoosePaymentMethod?: boolean;
   requiresPaymentSelection?: boolean;
+  requiresSenderHandle?: boolean;
   amountEgp: number;
+  /** Exact amount the gateway will collect, normalised to piasters by the server. */
+  amountChargedEgp?: number;
+  amountChargedCents?: number;
   currency: string;
-  status: 'PENDING' | 'CONFIRMED' | 'EXPIRED' | 'UNDERPAID' | 'PENDING_VERIFICATION' | 'REJECTED';
+  status: 'PENDING' | 'CONFIRMED' | 'EXPIRED' | 'UNDERPAID' | 'OVERPAID' | 'REJECTED';
   deepLinkUrl: string;
   expiresAt: string;
   secondsRemaining: number;
@@ -341,6 +347,7 @@ export function CheckoutPayPage() {
           deepLinkUrl: data.deepLinkUrl ?? prev.deepLinkUrl,
           canChoosePaymentMethod: false,
           requiresPaymentSelection: false,
+          requiresSenderHandle: false,
         }));
         setSenderInput(data.senderHandle.replace(/@instapay$/i, '').replace(/^@/, ''));
         setIsEditingSender(false);
@@ -376,6 +383,7 @@ export function CheckoutPayPage() {
         ...prev, paymentMethod: 'VODAFONE_CASH', senderHandle: data.senderHandle,
         recipientHandle: data.recipientHandle, deepLinkUrl: data.deepLinkUrl || '',
         canChoosePaymentMethod: false, requiresPaymentSelection: false,
+        requiresSenderHandle: false,
       }));
     } catch {
       setSenderSaveError(isRtl ? 'تعذر الاتصال. حاول مرة أخرى.' : 'Connection error. Please try again.');
@@ -484,7 +492,7 @@ export function CheckoutPayPage() {
       try {
         await navigator.share({
           title: `NilePay checkout for ${checkout.businessName}`,
-          text: `Pay ${checkout.amountEgp.toFixed(2)} EGP to ${checkout.businessName}`,
+          text: `Pay ${formatMoney(checkout.amountChargedEgp ?? checkout.amountEgp, isRtl)} to ${checkout.businessName}`,
           url: window.location.href,
         });
       } catch {}
@@ -668,6 +676,15 @@ export function CheckoutPayPage() {
     (checkout.subscriptionPlanName ? checkout.subscriptionPlanName.replace('BUNDLE:', '') : 'Top-Up Bundle');
   const bundleExtraTx = checkout.bundleInfo?.extraTx;
 
+  // The hosted page shows where to send money only after the customer has
+  // confirmed the account they will pay from. The server withholds deepLinkUrl
+  // for the same reason, so this gate cannot be bypassed by reading the payload.
+  const payerConfirmed =
+    !checkout.requiresPaymentSelection &&
+    !checkout.requiresSenderHandle &&
+    Boolean(checkout.senderHandle) &&
+    checkout.senderHandle !== 'pending@instapay';
+
   return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
@@ -790,7 +807,7 @@ export function CheckoutPayPage() {
               borderRadius: '20px',
               backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
               border: isDark ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid #a7f3d0',
-              color: isDark ? '#34d399' : '#059669',
+              color: isDark ? BRAND.soft : '#059669',
               fontSize: '11px',
               fontWeight: 600,
             }}
@@ -893,8 +910,8 @@ export function CheckoutPayPage() {
                 height: '72px',
                 borderRadius: '50%',
                 backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '2px solid #10b981',
-                color: '#10b981',
+                border: `2px solid ${BRAND.green}`,
+                color: BRAND.accent,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -908,7 +925,7 @@ export function CheckoutPayPage() {
             <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0', color: textPrimary }}>
               {isRtl ? 'تم تأكيد الدفع بنجاح!' : 'Payment Confirmed!'}
             </h2>
-            <p style={{ fontSize: '14px', color: '#10b981', fontWeight: 600, margin: '0 0 24px 0' }}>
+            <p style={{ fontSize: '14px', color: BRAND.accent, fontWeight: 600, margin: '0 0 24px 0' }}>
               {checkout.paymentMethod === 'VODAFONE_CASH'
                 ? (isRtl ? 'تم التحقق من تحويل فودافون كاش' : 'Vodafone Cash transfer verified')
                 : (isRtl ? 'تم التحقق من تحويل إنستاباي' : 'InstaPay transfer verified')}
@@ -930,8 +947,8 @@ export function CheckoutPayPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                 <span style={{ color: textSecondary }}>{isRtl ? 'المبلغ المدفوع:' : 'Amount Paid:'}</span>
-                <span style={{ fontWeight: 800, color: '#10b981', fontSize: '15px' }}>
-                  {checkout.amountEgp.toFixed(2)} EGP
+                <span style={{ fontWeight: 800, color: BRAND.accent, fontSize: '15px' }}>
+                  {formatMoney(checkout.amountChargedEgp ?? checkout.amountEgp, isRtl)}
                 </span>
               </div>
               {checkout.purpose === 'SUBSCRIPTION' ? (
@@ -949,7 +966,7 @@ export function CheckoutPayPage() {
                   {isBundle && bundleExtraTx && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                       <span style={{ color: textSecondary }}>{isRtl ? 'المعاملات المضافة فوراً:' : 'Quota Added Instantly:'}</span>
-                      <span style={{ fontWeight: 700, color: '#10b981' }}>
+                      <span style={{ fontWeight: 700, color: BRAND.accent }}>
                         +{bundleExtraTx} {isRtl ? 'معاملة' : 'extra transactions'}
                       </span>
                     </div>
@@ -957,7 +974,7 @@ export function CheckoutPayPage() {
                   {checkout.bonusDays && checkout.bonusDays > 0 && !isBundle && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                       <span style={{ color: textSecondary }}>{isRtl ? 'أيام التجربة المضافة:' : 'Trial Rollover Days:'}</span>
-                      <span style={{ fontWeight: 700, color: '#10b981' }}>
+                      <span style={{ fontWeight: 700, color: BRAND.accent }}>
                         +{checkout.bonusDays} {isRtl ? 'يوم إضافي محفوظ' : 'Bonus Days Kept'}
                       </span>
                     </div>
@@ -1005,7 +1022,7 @@ export function CheckoutPayPage() {
                 <div style={{ marginTop: '8px', paddingTop: '12px', borderTop: `1px dashed ${borderCard}` }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                     <span style={{ fontSize: '12px', fontWeight: 700, color: textPrimary, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <ShoppingBag size={14} color="#10b981" />
+                      <ShoppingBag size={14} color={BRAND.green} />
                       <span>{isRtl ? 'الأصناف والمنتجات المدفوعة:' : 'Purchased Products:'}</span>
                     </span>
                     <span style={{ fontSize: '11px', color: textSecondary }}>
@@ -1035,7 +1052,7 @@ export function CheckoutPayPage() {
                               padding: '1px 6px',
                               borderRadius: '4px',
                               backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
-                              color: '#10b981',
+                              color: BRAND.accent,
                               fontSize: '10.5px',
                               fontWeight: 700,
                               fontFamily: 'monospace',
@@ -1044,8 +1061,8 @@ export function CheckoutPayPage() {
                             ×{it.quantity}
                           </span>
                         </div>
-                        <span style={{ fontFamily: 'monospace', color: '#10b981', fontWeight: 800 }}>
-                          {(it.totalPrice ?? (it.quantity * it.unitPrice)).toFixed(2)} EGP
+                        <span style={{ fontFamily: 'monospace', color: BRAND.accent, fontWeight: 800 }}>
+                          {formatMoney((it.totalPrice ?? (it.quantity * it.unitPrice)), isRtl)}
                         </span>
                       </div>
                     ))}
@@ -1093,7 +1110,7 @@ export function CheckoutPayPage() {
                 }}
                 title={isRtl ? 'حفظ الإيصال كملف PDF' : 'Save Receipt as PDF'}
               >
-                <FileDown size={15} style={{ color: '#10b981' }} />
+                <FileDown size={15} style={{ color: BRAND.accent }} />
                 <span>{isRtl ? 'حفظ كـ PDF' : 'Save as PDF'}</span>
               </button>
               <button
@@ -1143,7 +1160,7 @@ export function CheckoutPayPage() {
                   borderRadius: '10px',
                   backgroundColor: 'rgba(16, 185, 129, 0.1)',
                   border: '1px solid rgba(16, 185, 129, 0.25)',
-                  color: '#10b981',
+                  color: BRAND.accent,
                   fontSize: '12px',
                   fontWeight: 600,
                   display: 'flex',
@@ -1196,7 +1213,7 @@ export function CheckoutPayPage() {
             <p style={{ fontSize: '14px', color: '#f59e0b', margin: '0 0 20px 0' }}>
               {isRtl
                 ? `تم استلام ${(checkout.detectedAmountEgp || 0).toFixed(2)} جنيه، والمطلوب ${checkout.amountEgp.toFixed(2)} جنيه.`
-                : `Received ${(checkout.detectedAmountEgp || 0).toFixed(2)} EGP, but ${checkout.amountEgp.toFixed(2)} EGP was required.`}
+                : `Received ${formatMoney((checkout.detectedAmountEgp || 0), isRtl)}, but ${formatMoney(checkout.amountEgp, isRtl)} was required.`}
             </p>
 
             <div
@@ -1214,12 +1231,12 @@ export function CheckoutPayPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                 <span style={{ color: textSecondary }}>{isRtl ? 'المبلغ الإجمالي المطلوب:' : 'Total Required:'}</span>
-                <span style={{ fontWeight: 600, color: textPrimary }}>{checkout.amountEgp.toFixed(2)} EGP</span>
+                <span style={{ fontWeight: 600, color: textPrimary }}>{formatMoney(checkout.amountEgp, isRtl)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                 <span style={{ color: textSecondary }}>{isRtl ? 'المبلغ المستلم:' : 'Amount Received:'}</span>
                 <span style={{ fontWeight: 600, color: '#f59e0b' }}>
-                  {(checkout.detectedAmountEgp || 0).toFixed(2)} EGP
+                  {formatMoney((checkout.detectedAmountEgp || 0), isRtl)}
                 </span>
               </div>
               <div
@@ -1235,7 +1252,7 @@ export function CheckoutPayPage() {
               >
                 <span>{isRtl ? 'المبلغ المتبقي للتحويل:' : 'Remaining Balance:'}</span>
                 <span>
-                  {Math.max(0, checkout.amountEgp - (checkout.detectedAmountEgp || 0)).toFixed(2)} EGP
+                  {formatMoney(Math.max(0, checkout.amountEgp - (checkout.detectedAmountEgp || 0)), isRtl)}
                 </span>
               </div>
             </div>
@@ -1244,6 +1261,18 @@ export function CheckoutPayPage() {
               {isRtl
                 ? `يرجى تحويل الفرق المتبقي إلى حساب ${checkout.recipientHandle} لإتمام الطلب فوراً.`
                 : `Please transfer the remaining balance to ${checkout.recipientHandle} to complete your order.`}
+            </p>
+          </div>
+        ) : checkout.status === 'OVERPAID' ? (
+          /* ─── Status: OVERPAID — money arrived, the merchant reviews it ─── */
+          <div style={{ backgroundColor: bgCard, border: `1px solid ${borderCard}`, borderRadius: '24px', padding: '32px 24px', textAlign: 'center', maxWidth: '540px', margin: '20px auto' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 8px 0', color: textPrimary }}>
+              {isRtl ? 'تم استلام الدفع' : 'Payment received'}
+            </h2>
+            <p style={{ fontSize: '14px', color: textSecondary, margin: 0 }}>
+              {isRtl
+                ? `وصل ${(checkout.detectedAmountEgp || 0).toFixed(2)} جنيه والمطلوب ${checkout.amountEgp.toFixed(2)} جنيه. المتجر هيراجع الدفع ويأكده.`
+                : `Received ${formatMoney((checkout.detectedAmountEgp || 0), isRtl)} against ${formatMoney(checkout.amountEgp, isRtl)} due. The merchant will review and confirm this payment.`}
             </p>
           </div>
         ) : checkout.status === 'EXPIRED' || (checkout.status === 'PENDING' && timeLeft <= 0) ? (
@@ -1328,7 +1357,7 @@ export function CheckoutPayPage() {
                       padding: '2px 8px',
                       borderRadius: '12px',
                       backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
-                      color: '#10b981',
+                      color: BRAND.accent,
                       fontSize: '11px',
                       fontWeight: 700,
                     }}
@@ -1461,7 +1490,7 @@ export function CheckoutPayPage() {
                           borderRadius: '8px',
                           backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
                           border: isDark ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid #a7f3d0',
-                          color: isDark ? '#34d399' : '#047857',
+                          color: isDark ? BRAND.soft : '#047857',
                           fontSize: '12px',
                           display: 'flex',
                           alignItems: 'center',
@@ -1527,13 +1556,13 @@ export function CheckoutPayPage() {
                   style={{
                     fontSize: '30px',
                     fontWeight: 900,
-                    color: '#10b981',
+                    color: BRAND.accent,
                     lineHeight: 1.1,
                     margin: '2px 0 6px 0',
                     fontFamily: 'monospace',
                   }}
                 >
-                  {checkout.amountEgp.toFixed(2)} <span style={{ fontSize: '16px', fontWeight: 700 }}>EGP</span>
+                  {formatAmount(checkout.amountEgp)} <span style={{ fontSize: '16px', fontWeight: 700 }}>{currencyLabel(isRtl)}</span>
                 </div>
 
                 {/* Countdown pill */}
@@ -1597,7 +1626,9 @@ export function CheckoutPayPage() {
                 className="checkout-payment-box"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+                  // One full-width column until the payer is known: the QR column is
+                  // hidden then, and a lone card must not sit in a third of the width.
+                  gridTemplateColumns: payerConfirmed ? 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' : 'minmax(0, 1fr)',
                   gap: '20px',
                   alignItems: 'start',
                   width: '100%',
@@ -1676,10 +1707,6 @@ export function CheckoutPayPage() {
                     <div role="status" style={{ padding: '14px 16px', borderRadius: '12px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontWeight: 600 }}>
                       {isRtl ? 'تم رفض الدفع. تواصل مع المتجر.' : 'Payment was rejected. Contact the merchant.'}
                     </div>
-                  ) : checkout.status === 'PENDING_VERIFICATION' ? (
-                    <div role="status" style={{ padding: '14px 16px', borderRadius: '12px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', color: '#f59e0b', fontWeight: 600 }}>
-                      {isRtl ? 'تم رصد التحويل وهو بانتظار مراجعة المتجر.' : 'Transfer detected. Awaiting merchant verification.'}
-                    </div>
                   ) : (
                     <>
                       <div style={{ background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '14px', padding: '18px', display: 'grid', gap: '14px' }}>
@@ -1692,7 +1719,7 @@ export function CheckoutPayPage() {
                               {isRtl ? 'المبلغ المطلوب' : 'Exact Amount'}
                             </div>
                             <div dir="ltr" style={{ fontSize: '18px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginTop: '4px' }}>
-                              {checkout.amountEgp.toFixed(2)} EGP
+                              {formatMoney(checkout.amountEgp, isRtl)}
                             </div>
                           </div>
                           <div style={{ padding: '12px 14px', borderRadius: '10px', background: bgCard, border: `1px solid ${borderCard}` }}>
@@ -1715,7 +1742,7 @@ export function CheckoutPayPage() {
                           )}
                           <button type="button" onClick={() => copyToClipboard(checkout.recipientHandle, 'vodafone-wallet')}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 14px', color: textPrimary, border: `1px solid ${borderCard}`, borderRadius: '10px', background: bgCard, fontWeight: 600, fontSize: '13.5px', cursor: 'pointer' }}>
-                            {copied === 'vodafone-wallet' ? <Check size={15} color="#10b981" /> : <Copy size={15} />}
+                            {copied === 'vodafone-wallet' ? <Check size={15} color={BRAND.green} /> : <Copy size={15} />}
                             <span>{copied === 'vodafone-wallet' ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ رقم المحفظة' : 'Copy wallet number')}</span>
                           </button>
                         </div>
@@ -1819,7 +1846,7 @@ export function CheckoutPayPage() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: '1 1 auto' }}>
-                        <UserCheck size={18} style={{ color: '#10b981', flexShrink: 0 }} />
+                        <UserCheck size={18} style={{ color: BRAND.accent, flexShrink: 0 }} />
                         <span
                           title={checkout.senderHandle}
                           style={{
@@ -1842,7 +1869,7 @@ export function CheckoutPayPage() {
                           padding: '3px 9px',
                           borderRadius: '12px',
                           backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                          color: '#10b981',
+                          color: BRAND.accent,
                           whiteSpace: 'nowrap',
                           flexShrink: 0,
                           display: 'inline-flex',
@@ -1920,7 +1947,7 @@ export function CheckoutPayPage() {
                           disabled={isSavingSender || !senderInput.trim()}
                           style={{
                             padding: '10px 16px',
-                            backgroundColor: '#10b981',
+                            backgroundColor: BRAND.green,
                             color: '#022c22',
                             border: 'none',
                             borderRadius: '10px',
@@ -1966,7 +1993,7 @@ export function CheckoutPayPage() {
                         </div>
                       )}
                       {senderSaveSuccess && (
-                        <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <div style={{ fontSize: '11px', color: BRAND.accent, display: 'flex', alignItems: 'center', gap: '4px' }}>
                           <CheckCircle2 size={12} /> {isRtl ? 'تم حفظ الحساب بنجاح!' : 'Username confirmed successfully!'}
                         </div>
                       )}
@@ -1974,7 +2001,7 @@ export function CheckoutPayPage() {
                   )}
                 </div>
 
-                {!checkout.requiresPaymentSelection && <>
+                {payerConfirmed && <>
                 {/* Step 2: Transfer Details (Recipient IPA & Amount) */}
                 <div
                   style={{
@@ -2051,8 +2078,8 @@ export function CheckoutPayPage() {
                         border: `1px solid ${borderCard}`,
                       }}
                     >
-                      <span style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '14px', color: '#10b981' }}>
-                        {checkout.amountEgp.toFixed(2)} EGP
+                      <span style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '14px', color: BRAND.accent }}>
+                        {formatMoney(checkout.amountEgp, isRtl)}
                       </span>
                       <button
                         onClick={() => copyToClipboard(checkout.amountEgp.toString(), 'amount')}
@@ -2090,7 +2117,7 @@ export function CheckoutPayPage() {
                     gap: '8px',
                     padding: '16px',
                     borderRadius: '14px',
-                    background: 'linear-gradient(135deg, #10b981, #059669)',
+                    background: `linear-gradient(135deg, ${BRAND.green}, #059669)`,
                     color: 'white',
                     fontWeight: 800,
                     fontSize: '15px',
@@ -2116,7 +2143,7 @@ export function CheckoutPayPage() {
               </div>
 
               {/* ─── Column 2: Instant QR Code Scanner Station ─── */}
-              {!checkout.requiresPaymentSelection && (
+              {payerConfirmed && (
               <div
                 style={{
                   backgroundColor: bgCard,
@@ -2237,8 +2264,8 @@ export function CheckoutPayPage() {
                       width: '10px',
                       height: '10px',
                       borderRadius: '50%',
-                      backgroundColor: '#10b981',
-                      boxShadow: '0 0 8px #10b981',
+                      backgroundColor: BRAND.green,
+                      boxShadow: `0 0 8px ${BRAND.green}`,
                       animation: 'pulseGreen 2s ease-in-out infinite',
                       flexShrink: 0,
                     }}
@@ -2396,7 +2423,7 @@ export function CheckoutPayPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', fontSize: '11px', color: textSecondary, flexWrap: 'wrap' }}>
                                 <span>
                                   {isRtl ? 'سعر القطعة:' : 'Unit price:'}{' '}
-                                  <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>{item.unitPrice.toFixed(2)} EGP</strong>
+                                  <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>{formatMoney(item.unitPrice, isRtl)}</strong>
                                 </span>
                                 {item.category && (
                                   <span
@@ -2435,11 +2462,11 @@ export function CheckoutPayPage() {
                                 style={{
                                   fontSize: '14px',
                                   fontWeight: 800,
-                                  color: '#10b981',
+                                  color: BRAND.accent,
                                   fontFamily: 'monospace',
                                 }}
                               >
-                                {itemTotal.toFixed(2)} EGP
+                                {formatMoney(itemTotal, isRtl)}
                               </span>
                             </div>
                           </div>
@@ -2463,8 +2490,8 @@ export function CheckoutPayPage() {
                     <span style={{ color: textSecondary, fontWeight: 600 }}>
                       {isRtl ? 'إجمالي المنتجات المطلوب تحويله:' : 'Order Total to Transfer:'}
                     </span>
-                    <span style={{ fontSize: '17px', fontWeight: 900, color: '#10b981', fontFamily: 'monospace' }}>
-                      {checkout.amountEgp.toFixed(2)} EGP
+                    <span style={{ fontSize: '17px', fontWeight: 900, color: BRAND.accent, fontFamily: 'monospace' }}>
+                      {formatMoney(checkout.amountEgp, isRtl)}
                     </span>
                   </div>
                 </div>

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { dateLocale } from '../utils/dateLocale';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import {
   CreditCard,
   CheckCircle2,
@@ -34,6 +36,7 @@ import {
 import { plansApi, subscriptionApi, authApi, bundlesApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { BRAND } from '../theme/brand';
 
 interface BillingPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -49,6 +52,16 @@ export function BillingPage({ showToast }: BillingPageProps) {
   const [subscribingPlan, setSubscribingPlan] = useState<string | null>(null);
   const [checkoutModal, setCheckoutModal] = useState<any>(null);
   const [showContactModal, setShowContactModal] = useState<boolean>(false);
+
+  // Escape closes the open panel/modal.
+  useEffect(() => {
+    if (!showContactModal) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowContactModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showContactModal]);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedSubdomainUrl, setCopiedSubdomainUrl] = useState(false);
 
@@ -385,7 +398,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                       gap: '4px',
                       padding: '3px 10px',
                       backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5',
-                      color: '#10b981',
+                      color: BRAND.accent,
                       fontSize: '11px',
                       fontWeight: 700,
                       borderRadius: '9999px',
@@ -396,9 +409,6 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   </span>
                 )}
               </div>
-              <p style={{ fontSize: '13px', color: textSecondary, margin: '2px 0 0 0' }}>
-                {isRtl ? 'اختر باقة تناسب حجم أعمالك أو جرب الباقة المجانية مع كاشف إنستاباي الآلي' : 'Choose a plan tailored to your business volume or start with the Free Trial'}
-              </p>
             </div>
           </div>
         </div>
@@ -485,7 +495,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                       ? 'rgba(239, 68, 68, 0.25)'
                       : 'rgba(245, 158, 11, 0.2)'
                     : 'rgba(16, 185, 129, 0.2)',
-                  color: client?.isFreeTrial ? (isExpired ? '#f87171' : '#fbbf24') : '#34d399',
+                  color: client?.isFreeTrial ? (isExpired ? '#f87171' : '#fbbf24') : BRAND.soft,
                   fontSize: '12px',
                   fontWeight: 700,
                   border: client?.isFreeTrial
@@ -607,8 +617,8 @@ export function BillingPage({ showToast }: BillingPageProps) {
         </h3>
         <p style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b', margin: '4px 0 0 0' }}>
           {isRtl
-            ? 'تستطيع البدء بالتجربة المجانية لاختبار كافة الميزات، أو الترقية لباقة مخصصة بحجم عملياتك'
-            : 'Start with the Free Trial to evaluate live detection, or upgrade to a dedicated volume tier.'}
+            ? 'كل الباقات تشمل كاشف إنستاباي الفوري وويب هوك موقّع HMAC-SHA256. الفرق في عدد المعاملات ومدة الصلاحية.'
+            : 'Every plan includes the real-time InstaPay detector and signed HMAC-SHA256 webhooks. Plans differ in transaction volume and validity.'}
         </p>
       </div>
 
@@ -636,7 +646,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                 width: '36px',
                 height: '36px',
                 borderRadius: '10px',
-                backgroundColor: '#10b981',
+                backgroundColor: BRAND.green,
                 color: 'white',
                 display: 'flex',
                 alignItems: 'center',
@@ -647,7 +657,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
               <Gift size={20} />
             </div>
             <div>
-              <strong style={{ display: 'block', fontSize: '14px', color: isDark ? '#34d399' : '#15803d', marginBottom: '2px' }}>
+              <strong style={{ display: 'block', fontSize: '14px', color: isDark ? BRAND.soft : '#15803d', marginBottom: '2px' }}>
                 {isRtl ? 'ضمان ترحيل رصيد التجربة المجانية بالكامل 🎁' : 'Free Trial Rollover Guarantee 🎁'}
               </strong>
               <span style={{ color: isDark ? '#cbd5e1' : '#334155' }}>
@@ -665,7 +675,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
               padding: '6px 14px',
               borderRadius: '9999px',
               backgroundColor: isDark ? 'rgba(16, 185, 129, 0.25)' : '#dcfce7',
-              border: '1px solid #10b981',
+              border: `1px solid ${BRAND.green}`,
               color: isDark ? '#6ee7b7' : '#166534',
               fontWeight: 800,
               fontSize: '12px',
@@ -703,7 +713,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   : '1px solid #cbd5e1'
                 : isDark
                 ? '2px solid rgba(16, 185, 129, 0.5)'
-                : '2px solid #10b981'
+                : `2px solid ${BRAND.green}`
               : isEnterprise
               ? '2px solid #f59e0b'
               : isPopular
@@ -751,7 +761,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                       top: '-11px',
                       left: '50%',
                       transform: 'translateX(-50%)',
-                      backgroundColor: isTrialClaimed ? (isDark ? '#475569' : '#64748b') : '#10b981',
+                      backgroundColor: isTrialClaimed ? (isDark ? '#475569' : '#64748b') : BRAND.green,
                       color: 'white',
                       padding: '2px 10px',
                       borderRadius: '6px',
@@ -878,7 +888,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                           ? 'rgba(56, 189, 248, 0.15)'
                           : '#eff6ff',
                         color: isTrial
-                          ? '#10b981'
+                          ? BRAND.green
                           : isEnterprise
                           ? '#f59e0b'
                           : isPlus
@@ -918,7 +928,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     </div>
                   ) : (
                     <div style={{ marginBottom: activeTrialDaysRemaining > 0 && !isTrial ? '8px' : '16px' }}>
-                      {hasActiveOffer && <div style={{ fontSize: '13px', color: isDark ? '#64748b' : '#94a3b8', textDecoration: 'line-through', marginBottom: '1px' }}>{plan.priceEgp} EGP</div>}
+                      {hasActiveOffer && <div style={{ fontSize: '13px', color: isDark ? '#64748b' : '#94a3b8', textDecoration: 'line-through', marginBottom: '1px' }}>{formatMoney(plan.priceEgp, isRtl)}</div>}
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
                         <span style={{ fontSize: '32px', fontWeight: 800, color: hasActiveOffer ? '#ec4899' : isDark ? '#f8fafc' : '#0f172a' }}>
                           {displayedPrice}
@@ -927,11 +937,11 @@ export function BillingPage({ showToast }: BillingPageProps) {
                           {isTrial
                             ? isRtl
                               ? 'ج.م (مجاناً تماماً)'
-                              : 'EGP (100% Free)'
-                            : `EGP / ${plan.periodDays || 30} ${isRtl ? 'يوم' : 'days'}`}
+                              : `${currencyLabel(isRtl)} (100% Free)`
+                            : `${currencyLabel(isRtl)} / ${plan.periodDays || 30} ${isRtl ? 'يوم' : 'days'}`}
                         </span>
                       </div>
-                      {hasActiveOffer && <div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '10.5px', marginTop: '4px' }}>{isRtl ? 'ينتهي العرض في' : 'Offer ends'} {new Date(plan.offerEndsAt).toLocaleString()}</div>}
+                      {hasActiveOffer && <div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '10.5px', marginTop: '4px' }}>{isRtl ? 'ينتهي العرض في' : 'Offer ends'} {new Date(plan.offerEndsAt).toLocaleString(dateLocale(isRtl))}</div>}
                     </div>
                   )}
 
@@ -946,7 +956,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                         borderRadius: '8px',
                         backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
                         border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
-                        color: '#10b981',
+                        color: BRAND.accent,
                         fontSize: '11.5px',
                         fontWeight: 700,
                         marginBottom: '14px',
@@ -975,14 +985,14 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   {/* Plan Features Checklist */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '24px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
+                      <CheckCircle2 size={16} color={BRAND.green} />
                       <span>
-                        <strong>{plan.maxTransactions?.toLocaleString()}</strong> {isRtl ? 'معاملة مؤكدة' : 'confirmed transactions'}
+                        <strong>{plan.maxTransactions?.toLocaleString(dateLocale(isRtl))}</strong> {isRtl ? 'معاملة مؤكدة' : 'confirmed transactions'}
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
+                      <CheckCircle2 size={16} color={BRAND.green} />
                       <span>
                         {!isTrial && !isEnterprise && activeTrialDaysRemaining > 0
                           ? isRtl
@@ -995,17 +1005,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
-                      <span>{isRtl ? 'تزامن فوري مع تطبيق الكاشف' : 'Real-time Detector APK Listener'}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
-                      <span>{isRtl ? 'ويب هوك مشفر بتوقيع HMAC-SHA256' : 'Signed Webhook Callbacks'}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
+                      <CheckCircle2 size={16} color={BRAND.green} />
                       <span>
                         {isTrial
                           ? isRtl
@@ -1048,7 +1048,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                         ? '#1e293b'
                         : '#f1f5f9'
                       : isTrial
-                      ? '#10b981'
+                      ? BRAND.green
                       : isEnterprise
                       ? '#d97706'
                       : isPopular
@@ -1135,12 +1135,12 @@ export function BillingPage({ showToast }: BillingPageProps) {
                 </div>
                 <p style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '12px', lineHeight: 1.55, minHeight: '36px' }}>{offer.description || 'A tailored package designed for your transaction volume and business needs.'}</p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', margin: '16px 0' }}>
-                  <div style={subcard({ padding: '10px' })}><div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '9px' }}>PRICE</div><strong style={{ color: '#a855f7', fontSize: '14px' }}>{offer.priceEgp} EGP</strong></div>
-                  <div style={subcard({ padding: '10px' })}><div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '9px' }}>TRANSACTIONS</div><strong style={{ color: isDark ? '#fff' : '#1e293b', fontSize: '14px' }}>{Number(offer.maxTransactions).toLocaleString()}</strong></div>
+                  <div style={subcard({ padding: '10px' })}><div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '9px' }}>PRICE</div><strong style={{ color: '#a855f7', fontSize: '14px' }}>{formatMoney(offer.priceEgp, isRtl)}</strong></div>
+                  <div style={subcard({ padding: '10px' })}><div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '9px' }}>TRANSACTIONS</div><strong style={{ color: isDark ? '#fff' : '#1e293b', fontSize: '14px' }}>{Number(offer.maxTransactions).toLocaleString(dateLocale(isRtl))}</strong></div>
                   <div style={subcard({ padding: '10px' })}><div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '9px' }}>DURATION</div><strong style={{ color: isDark ? '#fff' : '#1e293b', fontSize: '14px' }}>{offer.periodDays} days</strong></div>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '11px' }}>Valid until {new Date(offer.validUntil).toLocaleDateString()}</span>
+                  <span style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '11px' }}>Valid until {new Date(offer.validUntil).toLocaleDateString(dateLocale(isRtl))}</span>
                   <button onClick={() => setShowContactModal(true)} style={{ padding: '9px 14px', border: 0, borderRadius: '9px', background: 'linear-gradient(135deg, #7c3aed, #ec4899)', color: '#fff', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>Contact to accept</button>
                 </div>
               </div>
@@ -1242,7 +1242,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
               const pricePerTx = (bundle.priceEgp / bundle.extraTx).toFixed(2);
               const isBestValue = idx === 1;
               const isMega = idx === bundles.length - 1 && bundles.length > 1;
-              const accentColor = idx === 0 ? '#f59e0b' : idx === 1 ? '#10b981' : '#8b5cf6';
+              const accentColor = idx === 0 ? '#f59e0b' : idx === 1 ? BRAND.green : '#8b5cf6';
               const gradientBg = idx === 0
                 ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(245, 158, 11, 0.02))'
                 : idx === 1
@@ -1355,7 +1355,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                       <span style={{ fontSize: '22px', fontWeight: 800, color: accentColor }}>
                         {bundle.priceEgp}
                       </span>
-                      <span style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b' }}>EGP</span>
+                      <span style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b' }}>{currencyLabel(isRtl)}</span>
                       <span
                         style={{
                           marginInlineStart: '8px',
@@ -1427,7 +1427,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     ) : (
                       <>
                         <ShoppingCart size={15} />
-                        {isRtl ? `شراء عبر إنستاباي — ${bundle.priceEgp} ج.م` : `Buy via InstaPay — ${bundle.priceEgp} EGP`}
+                        {isRtl ? `شراء عبر إنستاباي — ${bundle.priceEgp} ج.م` : `Buy via InstaPay — ${formatMoney(bundle.priceEgp, isRtl)}`}
                       </>
                     )}
                   </button>
@@ -1492,7 +1492,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          color: purchase.status === 'CONFIRMED' ? '#10b981' : purchase.status === 'PENDING' ? '#f59e0b' : '#ef4444',
+                          color: purchase.status === 'CONFIRMED' ? BRAND.accent : purchase.status === 'PENDING' ? '#f59e0b' : '#ef4444',
                           flexShrink: 0,
                         }}
                       >
@@ -1503,7 +1503,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                           {purchase.bundle?.displayName || purchase.bundleId}
                         </div>
                         <div style={{ fontSize: '11px', color: isDark ? '#94a3b8' : '#64748b' }}>
-                          +{purchase.extraTx} {isRtl ? 'معاملة' : 'tx'} • {purchase.priceEgp} EGP •{' '}
+                          +{purchase.extraTx} {isRtl ? 'معاملة' : 'tx'} • {formatMoney(purchase.priceEgp, isRtl)} •{' '}
                           {new Date(purchase.createdAt).toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                         </div>
                       </div>
@@ -1519,8 +1519,8 @@ export function BillingPage({ showToast }: BillingPageProps) {
                           : purchase.status === 'PENDING'
                           ? isDark ? 'rgba(245, 158, 11, 0.15)' : '#fffbeb'
                           : isDark ? 'rgba(239, 68, 68, 0.15)' : '#fef2f2',
-                        color: purchase.status === 'CONFIRMED' ? '#10b981' : purchase.status === 'PENDING' ? '#f59e0b' : '#ef4444',
-                        border: `1px solid ${purchase.status === 'CONFIRMED' ? '#10b98130' : purchase.status === 'PENDING' ? '#f59e0b30' : '#ef444430'}`,
+                        color: purchase.status === 'CONFIRMED' ? BRAND.accent : purchase.status === 'PENDING' ? '#f59e0b' : '#ef4444',
+                        border: `1px solid ${purchase.status === 'CONFIRMED' ? `${BRAND.green}30` : purchase.status === 'PENDING' ? '#f59e0b30' : '#ef444430'}`,
                       }}
                     >
                       {purchase.status === 'CONFIRMED'
@@ -1543,7 +1543,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
         </h2>
         <p style={{ color: textSecondary, fontSize: '13px' }}>{isRtl ? 'طلبات شراء الخطط والحزم وأسعارها وقت الطلب. الطلب المعلّق لا يُعد دفعة مكتملة.' : 'Plan and bundle orders at their original checkout prices. Pending orders are not completed payments.'}</p>
         {billingHistory?.trial.activatedAt && <p style={{ ...subcard(), padding: '12px' }}>
-          <Gift size={16} /> {isRtl ? 'تم تفعيل التجربة المجانية مرة واحدة' : 'One-time free trial activated'} · {new Date(billingHistory.trial.activatedAt).toLocaleString(isRtl ? 'ar-EG' : 'en-GB')} · 0 EGP
+          <Gift size={16} /> {isRtl ? 'تم تفعيل التجربة المجانية مرة واحدة' : 'One-time free trial activated'} · {new Date(billingHistory.trial.activatedAt).toLocaleString(isRtl ? 'ar-EG' : 'en-GB')} · {formatMoney(0, isRtl)}
         </p>}
         {historyError ? <div role="alert">{isRtl ? 'تعذر تحميل السجل' : 'Could not load billing history'} <button type="button" onClick={() => void loadHistory(billingHistory?.page || 1)}>{isRtl ? 'إعادة المحاولة' : 'Retry'}</button></div> : historyLoading ? <p role="status">{isRtl ? 'جارٍ تحميل السجل…' : 'Loading history…'}</p> : <>
           {!billingHistory?.purchases.length && <p>{isRtl ? 'لا توجد طلبات شراء خطط أو حزم بعد.' : 'No plan or bundle purchases yet.'}</p>}
@@ -1693,7 +1693,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   <span style={{ color: isDark ? '#94a3b8' : '#64748b', display: 'block', fontSize: '11px' }}>
                     {isRtl ? 'تاريخ الانتهاء:' : 'End Date:'}
                   </span>
-                  <strong style={{ color: '#10b981' }}>
+                  <strong style={{ color: BRAND.accent }}>
                     {formatSubscriptionDate(
                       checkoutModal.endDate ||
                         new Date(Date.now() + (checkoutModal.periodDays || 30) * 86400000)
@@ -1718,7 +1718,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     style={{
                       marginTop: '6px',
                       fontSize: '11px',
-                      color: '#10b981',
+                      color: BRAND.accent,
                       fontWeight: 700,
                       display: 'flex',
                       alignItems: 'center',
@@ -1838,7 +1838,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     disabled={isSavingSender}
                     style={{
                       padding: '8px 14px',
-                      backgroundColor: '#10b981',
+                      backgroundColor: BRAND.green,
                       color: 'white',
                       border: 'none',
                       borderRadius: '8px',
@@ -1876,7 +1876,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     {checkoutModal.senderHandle || (isRtl ? 'غير محدد بعد' : 'Not set')}
                   </span>
                   {senderSaved && (
-                    <span style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    <span style={{ fontSize: '11px', color: BRAND.accent, display: 'flex', alignItems: 'center', gap: '3px' }}>
                       <Check size={12} /> {isRtl ? 'تم التحديث بنجاح' : 'Saved'}
                     </span>
                   )}
@@ -1904,8 +1904,8 @@ export function BillingPage({ showToast }: BillingPageProps) {
                 <span style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b' }}>
                   {isRtl ? 'المبلغ المطلوب:' : 'Exact Amount:'}
                 </span>
-                <span style={{ fontSize: '16px', fontWeight: 800, color: '#10b981' }}>
-                  {checkoutModal.priceEgp} EGP
+                <span style={{ fontSize: '16px', fontWeight: 800, color: BRAND.accent }}>
+                  {formatMoney(checkoutModal.priceEgp, isRtl)}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -1981,7 +1981,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
                     borderRadius: '12px',
                     cursor: 'pointer',
-                    color: copiedSubdomainUrl ? '#10b981' : isDark ? '#cbd5e1' : '#475569',
+                    color: copiedSubdomainUrl ? BRAND.accent : isDark ? '#cbd5e1' : '#475569',
                   }}
                 >
                   {copiedSubdomainUrl ? <Check size={16} /> : <Copy size={16} />}
@@ -2035,7 +2035,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
                   borderRadius: '12px',
                   cursor: 'pointer',
-                  color: copiedLink ? '#10b981' : isDark ? '#cbd5e1' : '#475569',
+                  color: copiedLink ? BRAND.accent : isDark ? '#cbd5e1' : '#475569',
                 }}
               >
                 {copiedLink ? <Check size={18} /> : <Copy size={18} />}
@@ -2172,7 +2172,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   borderRadius: '12px',
                   backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
                   border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
-                  color: '#10b981',
+                  color: BRAND.accent,
                   textDecoration: 'none',
                   fontWeight: 700,
                   fontSize: '14px',

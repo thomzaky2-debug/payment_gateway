@@ -29,7 +29,7 @@ test('mobile payment feed merges real unmatched records, paginates and scopes bo
   }
   ;(db.mismatchedPayment as any).findMany = async ({ where }: any) => {
     assert.equal(where.clientId, 'merchant-only')
-    assert.equal(where.status, 'UNMATCHED')
+    assert.deepEqual(where.status, { in: ['UNMATCHED', 'SENDER_MISMATCH'] })
     return afterCursor ? [] : [unmatched]
   }
   try {
@@ -55,13 +55,13 @@ test('risk, late and sender filters retain all server states and apply search in
   const originalExpiry = db.transaction.updateMany
   ;(db.transaction as any).updateMany = async () => ({ count: 0 })
   t.after(() => { ;(db.transaction as any).updateMany = originalExpiry })
-  assert.deepEqual(MOBILE_PAYMENT_STATUSES.RISK_REVIEW, ['HIGH_VALUE_REVIEW', 'REVIEW', 'PENDING_VERIFICATION'])
+  assert.deepEqual(MOBILE_PAYMENT_STATUSES.RISK_REVIEW, ['HIGH_VALUE_REVIEW', 'REVIEW'])
   assert.deepEqual(MOBILE_PAYMENT_STATUSES.LATE_EXPIRED, ['EXPIRED', 'EXPIRED_PAID', 'LATE_PAYMENT'])
   assert.deepEqual(MOBILE_PAYMENT_STATUSES.SENDER_MISMATCH, ['HANDLE_MISMATCH'])
   const original = db.transaction.findMany
   ;(db.transaction as any).findMany = async ({ where }: any) => {
     assert.equal(where.clientId, 'merchant-only')
-    assert.deepEqual(where.status.in, ['HIGH_VALUE_REVIEW', 'REVIEW', 'PENDING_VERIFICATION'])
+    assert.deepEqual(where.status.in, ['HIGH_VALUE_REVIEW', 'REVIEW'])
     assert.equal(where.AND[1].OR[2].detectedRef.contains, 'bank-reference')
     return []
   }

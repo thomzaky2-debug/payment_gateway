@@ -27,6 +27,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { PublicLinks } from '../components/PublicLinks';
+import { BRAND } from '../theme/brand';
 
 interface AboutPageProps {
   inApp?: boolean;
@@ -64,7 +65,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
 
   const highlights = [
     {
-      icon: <Wallet size={20} color="#10b981" />,
+      icon: <Wallet size={20} color={BRAND.green} />,
       badgeBg: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5',
       titleEn: 'Direct-to-Merchant Settlement (0s Hold)',
       titleAr: 'تسوية فورية مباشرة لحساب التاجر (بدون احتجاز)',
@@ -173,7 +174,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
     },
     {
       step: '06',
-      color: '#10b981',
+      color: BRAND.accent,
       icon: <Webhook size={19} color="white" />,
       titleEn: 'Signed Webhook Delivery & Real-Time Order Fulfillment',
       titleAr: 'إرسال الويب هوك وتنفيذ طلب العميل تلقائياً',
@@ -189,7 +190,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
   const settlementStatuses = [
     {
       status: 'CONFIRMED',
-      color: '#10b981',
+      color: BRAND.accent,
       bg: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5',
       titleEn: 'Confirmed Payment',
       titleAr: 'دفعة مؤكدة (Confirmed)',
@@ -389,7 +390,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
                 borderRadius: '11px',
                 backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#dcfce7',
                 border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #86efac',
-                color: isDark ? '#34d399' : '#059669',
+                color: isDark ? BRAND.soft : '#059669',
                 fontSize: '12px',
                 fontWeight: 700,
               }}
@@ -610,7 +611,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
                 padding: '8px 14px',
                 borderRadius: '10px',
                 backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
-                color: '#10b981',
+                color: BRAND.accent,
                 border: '1px solid rgba(16, 185, 129, 0.3)',
                 fontSize: '12px',
                 fontWeight: 700,
@@ -664,7 +665,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
               },
               {
                 num: '02',
-                color: '#10b981',
+                color: BRAND.accent,
                 titleEn: 'Tap "رابط" (Link) — Highlighted in Green',
                 titleAr: 'اضغط على زر "رابط" (المحدد باللون الأخضر في الصورة)',
                 descEn: 'Below your account handle, tap the middle action button labeled "رابط" (between "مشاركة QR" and "الرصيد") to copy your official InstaPay payment link.',
@@ -740,7 +741,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
                 width: '40px',
                 height: '40px',
                 borderRadius: '11px',
-                background: 'linear-gradient(135deg, #059669, #10b981)',
+                background: `linear-gradient(135deg, #059669, ${BRAND.green})`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -859,7 +860,7 @@ export function AboutPage({ inApp = false, onNavigate }: AboutPageProps) {
               ].map((row, idx) => (
                 <div key={idx} style={subcard({ padding: '14px 16px' })}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <CheckCircle2 size={15} color="#10b981" style={{ flexShrink: 0 }} />
+                    <CheckCircle2 size={15} color={BRAND.green} style={{ flexShrink: 0 }} />
                     <strong style={{ fontSize: '13.5px', color: textPrimary }}>
                       {isRtl ? row.titleAr : row.titleEn}
                     </strong>

@@ -21,6 +21,8 @@ export interface WebhookPayload {
     detectedAmountEgp?: number | null
     currency: string
     status: string
+    /** When this status was written: a late retry can be older than the merchant's current state. */
+    statusChangedAt?: string
     detectedRef: string | null
     detectedAt: string | null
     note?: string | null
@@ -93,6 +95,14 @@ export function generateWebhookSignature(
  */
 // One merchant endpoint must not be able to stall the shared delivery worker
 // with a trickled or oversized response.
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return 'invalid-url'
+  }
+}
+
 export const WEBHOOK_TOTAL_DEADLINE_MS = 15_000
 export const WEBHOOK_MAX_RESPONSE_BYTES = 64 * 1024
 
@@ -250,7 +260,7 @@ export async function forwardToClientWebhook(
       eventId,
       payload: bodyStr,
       statusCode: 500,
-      response: `Webhook URL validation error: ${validationMessage}`,
+      response: `Webhook URL validation error for ${hostOf(webhookUrl)}: ${validationMessage}`,
       isSuccess: false,
       attempt: attemptNumber,
       nextAttemptAt: attemptNumber <= STANDARD_BACKOFF_DELAYS_MS.length
@@ -262,7 +272,7 @@ export async function forwardToClientWebhook(
     return withPersistenceStatus({ success: false, statusCode: 500, error: `Webhook URL validation error: ${validationMessage}` }, persisted)
   }
   if (!urlCheck.valid) {
-    console.warn(`[webhook] Blocked SSRF attempt to ${webhookUrl}: ${urlCheck.error}`)
+    console.warn(`[webhook] Blocked SSRF attempt to ${hostOf(webhookUrl)}: ${urlCheck.error}`)
     const error = `Invalid webhookUrl: ${urlCheck.error}`
     const nextAttemptAt =
       attemptNumber <= STANDARD_BACKOFF_DELAYS_MS.length

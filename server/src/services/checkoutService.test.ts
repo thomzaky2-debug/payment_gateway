@@ -111,9 +111,8 @@ test('checkout creation counts active pending reservations inside a serializable
       count: async (args: any) => {
         assert.equal(args.where.clientId, freshClient.id)
         assert.equal(args.where.purpose, 'CHECKOUT')
-        assert.equal(args.where.OR[0].status, 'PENDING')
-        assert.ok(args.where.OR[0].expiresAt.gt instanceof Date)
-        assert.deepEqual(args.where.OR[1], { status: 'PENDING_VERIFICATION' })
+        assert.equal(args.where.status, 'PENDING')
+        assert.ok(args.where.expiresAt.gt instanceof Date)
         return 1
       },
       create: async () => {
@@ -247,6 +246,31 @@ test('createCheckoutSession persists a valid returnUrl on the session instead of
   // A query-string return URL could be rewritten by anyone holding the link.
   assert.doesNotMatch(checkout.checkoutUrl, /returnUrl=/)
   assert.match(checkout.checkoutUrl, /\/pay\/cmt_[a-f0-9]{24}$/)
+})
+
+test('checkout normalises long decimals to piasters and reports the exact charged amount', async (t) => {
+  for (const [requested, chargedEgp, chargedCents] of [[10.999, 11, 1100], [0.005, 0.01, 1]] as const) {
+    const freshClient = merchant()
+    let createdData: any = null
+    const transactionDb = {
+      client: { findUnique: async () => freshClient, update: async () => freshClient },
+      transaction: {
+        count: async () => 0,
+        create: async ({ data }: any) => {
+          createdData = data
+          return { ...data, id: 'tx_rounding_test', createdAt: new Date(), detectedRef: null, detectedAt: null, detectedAmountEgp: null, detectedAmountCents: null }
+        },
+      },
+    }
+    replaceTransactionMethod(t, async (operation: any) => operation(transactionDb))
+
+    const checkout = await createCheckoutSession({ client: freshClient, amountEgp: requested, senderHandle: 'customer@instapay' })
+
+    assert.equal(checkout.amountChargedEgp, chargedEgp, `charged EGP for ${requested}`)
+    assert.equal(checkout.amountChargedCents, chargedCents, `charged cents for ${requested}`)
+    assert.equal(createdData.amountEgp, chargedEgp, 'stored amount matches the charged amount')
+    assert.equal(createdData.amountCents, chargedCents, 'stored cents match the charged amount')
+  }
 })
 
 test('checkout idempotency replays an existing session before reserving more quota', async t => {

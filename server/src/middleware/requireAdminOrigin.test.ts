@@ -53,8 +53,14 @@ test('admin browser API requests must come from the dedicated admin origin', asy
   })
 })
 
-test('native bearer clients and originless first login remain supported', async () => {
-  assert.equal((await invoke({ authorization: 'Bearer native-session-token' })).nextCalled, true)
+test('only an owner session bearer skips the admin origin check', async () => {
+  // The native admin client authenticates with an owner session token, which is
+  // always prefixed ios_. Any other bearer (a merchant API key, a detector token)
+  // must still come from the admin origin, so loosening this to any bearer fails here.
+  assert.equal((await invoke({ authorization: 'Bearer ios_native-session-token' })).nextCalled, true)
+  assert.equal((await invoke({ authorization: 'Bearer native-session-token' })).statusCode, 403)
+  assert.equal((await invoke({ authorization: 'Bearer sk_live_merchant_api_key' })).statusCode, 403)
+  assert.equal((await invoke({ authorization: 'Bearer dtk_detector_token' })).statusCode, 403)
   assert.equal((await invoke({ path: '/auth' })).nextCalled, true)
   assert.equal((await invoke({ path: '/stats' })).statusCode, 403)
 })

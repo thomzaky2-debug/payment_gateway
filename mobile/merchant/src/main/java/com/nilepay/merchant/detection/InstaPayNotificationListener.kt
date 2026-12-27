@@ -25,20 +25,23 @@ class InstaPayNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         connected = true
+        com.nilepay.merchant.MerchantSession(this).recordListenerEnabled(true)
         DetectorKeepAliveService.ensureRunning(this)
         super.onListenerConnected()
     }
 
     override fun onListenerDisconnected() {
         connected = false
+        com.nilepay.merchant.MerchantSession(this).recordListenerEnabled(false)
         requestRebind(android.content.ComponentName(this, javaClass))
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        val session = com.nilepay.merchant.MerchantSession(this)
-        if (!session.hasDisclosureConsent || !session.isSignedIn || session.deviceToken.isNullOrBlank()) return
+        // Everything that touches the keystore (session, token, merchant key) runs in
+        // the coroutine below: this callback is on the main thread and a notification
+        // burst must not turn into jank or an ANR.
         val isInstaPay = InstaPayParser.isSupportedPackage(sbn.packageName)
         if (!isInstaPay && sbn.packageName !in smsPackages) return
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 && !isInstaPay) return
@@ -51,8 +54,14 @@ class InstaPayNotificationListener : NotificationListenerService() {
             sbn.notification?.tickerText
         ).joinToString(" ")) else null
         val walletReceipt = if (!isInstaPay) vodafoneReceipt(sbn.notification) else null
-        if (parsed == null && walletReceipt == null) return
-        val merchantKey = session.detectionMerchantKey ?: return
+        if (parsed == null && walletReceipt == null) {
+            // A supported package produced a notification we could not read: count it so
+            // the merchant sees "notifications seen but not understood" instead of silence.
+            scope.launch {
+                com.nilepay.merchant.MerchantSession(this@InstaPayNotificationListener).recordUnreadNotification()
+            }
+            return
+        }
         val eventId = InstaPayParser.eventId(sbn.packageName, sbn.postTime, sbn.key)
         val wakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NilePay:PaymentDetectorWakeLock")
@@ -65,12 +74,17 @@ class InstaPayNotificationListener : NotificationListenerService() {
             try {
                 val session = com.nilepay.merchant.MerchantSession(this@InstaPayNotificationListener)
                 if (!session.hasDisclosureConsent || !session.isSignedIn || session.deviceToken.isNullOrBlank()) return@launch
-                if (merchantKey != session.detectionMerchantKey) return@launch
+                val merchantKey = session.detectionMerchantKey ?: return@launch
                 session.recordDetection()
                 val dao = DetectionDatabase.get(this@InstaPayNotificationListener).events()
-                dao.deleteOlderThan(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7))
+                // No time-based deletion: an unprocessed detection is money we have not
+                // reported yet. The queue is bounded below instead, and every drop is counted.
                 val overflow = dao.count() - 499
-                if (overflow > 0) dao.deleteOldest(overflow)
+                if (overflow > 0) {
+                    // Bounded queue, but a drop is recorded instead of vanishing.
+                    dao.deleteOldest(overflow)
+                    session.recordDroppedNotifications(overflow)
+                }
                 val inserted = dao.insert(
                     PendingPaymentEvent(
                         eventId = eventId,
@@ -87,6 +101,14 @@ class InstaPayNotificationListener : NotificationListenerService() {
                     )
                 )
                 if (inserted != -1L) enqueueUpload(eventId)
+            } catch (t: Throwable) {
+                // A throw here used to escape the coroutine and take the process down
+                // with it, mid-payment. Count the loss and keep listening.
+                android.util.Log.e("NilePayDetector", "Failed to record a detected payment", t)
+                runCatching {
+                    com.nilepay.merchant.MerchantSession(this@InstaPayNotificationListener)
+                        .recordDroppedNotifications(1)
+                }
             } finally {
                 try {
                     if (wakeLock?.isHeld == true) wakeLock.release()

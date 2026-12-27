@@ -23,7 +23,7 @@ export function requireAdminOrigin(adminUrl: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     // Android and other native clients use a bearer token. Authentication and
     // authorization are still enforced by the route-level requireAdmin guard.
-    if (req.headers.authorization) return next()
+    if (/^Bearer\s+ios_/i.test(req.headers.authorization || '')) return next()
 
     const requestOrigin = req.get('origin') || originFromReferer(req.get('referer'))
     if (requestOrigin === adminOrigin) return next()

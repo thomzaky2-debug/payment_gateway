@@ -11,12 +11,12 @@ import {
 process.env.OWNER_SECRET = 'test-owner-secret-0123456789abcdef0123456789'
 process.env.TOKEN_PEPPER = 'test-token-pepper-0123456789abcdef0123456789'
 
-test('password hashes are salted and verify in constant-time comparison path', () => {
+test('password hashes are salted and verify in constant-time comparison path', async () => {
   const first = hashPassword('Correct Horse Battery Staple')
   const second = hashPassword('Correct Horse Battery Staple')
   assert.notEqual(first, second)
-  assert.equal(verifyPassword('Correct Horse Battery Staple', first), true)
-  assert.equal(verifyPassword('wrong password', first), false)
+  assert.equal(await verifyPassword('Correct Horse Battery Staple', first), true)
+  assert.equal(await verifyPassword('wrong password', first), false)
 })
 
 test('password policy enforces a bounded minimum and maximum', () => {

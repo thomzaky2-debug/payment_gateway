@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+// Secrets must exist before the auth service is imported, so the imports below
+// are dynamic.
+process.env.NODE_ENV = 'test'
+process.env.TOKEN_PEPPER = process.env.TOKEN_PEPPER || 'test_token_pepper_32_characters_minimum!'
+process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || 'test_credential_encryption_key_32!'
+process.env.OWNER_SECRET = process.env.OWNER_SECRET || 'ci_owner_secret_test_value_32_chars_long!'
+
+// A revoked notification listener must reach the dashboard as its own state,
+// not as a quiet phone with frozen counters.
+
+test('the heartbeat stores whether the phone can read notifications', async (t) => {
+  const express = (await import('express')).default
+  const { db } = await import('../db.js')
+  const { settingsRouter } = await import('./settingsRoutes.js')
+
+  const saved = { client: (db as any).client, detectorDevice: (db as any).detectorDevice, authSession: (db as any).authSession }
+  t.after(() => Object.assign(db as any, saved))
+
+  const merchantId = 'client_heartbeat_test'
+  ;(db as any).client = {
+    findUnique: async () => ({
+      id: merchantId, businessName: 'Heartbeat', approvalStatus: 'APPROVED', isActive: true,
+      subscriptionPlan: 'BASIC', isFreeTrial: false, txLimit: 100,
+      subscriptionEndsAt: new Date(Date.now() + 86_400_000),
+    }),
+  }
+  ;(db as any).authSession = {
+    findUnique: async () => ({
+      id: 's_hb', kind: 'MERCHANT', clientId: merchantId, revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000), lastSeenAt: new Date(),
+    }),
+    update: async () => ({}),
+    create: async ({ data }: any) => data,
+  }
+  const stored: any[] = []
+  ;(db as any).detectorDevice = {
+    findUnique: async () => null,
+    upsert: async (args: any) => {
+      stored.push(args)
+      return { id: 'dev_hb', deviceId: args.where.clientId_deviceId.deviceId, lastSeenAt: new Date() }
+    },
+  }
+
+  const app = express()
+  app.use(express.json())
+  app.use('/api/settings', settingsRouter)
+  const server = app.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await new Promise<void>((resolve) => server.once('listening', resolve))
+  const port = (server.address() as { port: number }).port
+
+  // Any ims_ token resolves to the stubbed session above.
+  const token = 'ims_heartbeat_test_token'
+  const send = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/settings/detector/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+
+  const off = await send({ deviceId: 'phone-1', listenerEnabled: false, unreadNotifications: 3 })
+  assert.equal(off.status, 200)
+  assert.equal(stored.at(-1).update.listenerEnabled, false)
+
+  const on = await send({ deviceId: 'phone-1', listenerEnabled: true })
+  assert.equal(on.status, 200)
+  assert.equal(stored.at(-1).update.listenerEnabled, true)
+
+  // An older app that does not send the field must not flip the stored value.
+  const legacy = await send({ deviceId: 'phone-1' })
+  assert.equal(legacy.status, 200)
+  assert.equal('listenerEnabled' in stored.at(-1).update, false)
+})

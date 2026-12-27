@@ -2,7 +2,9 @@ import { db } from '../db.js'
 import crypto from 'crypto'
 import { toEgpCents, fromEgpCents } from '../lib/money.js'
 import { emitCheckoutUpdate } from './notificationService.js'
-import { confirmOrdinaryCheckout, enqueueWebhookOutbox } from './settlementService.js'
+import { confirmOrdinaryCheckout } from './settlementService.js'
+import { decideAmountDiscrepancy } from '../policies/amountPolicy.js'
+import { flagCheckoutForReview } from './checkoutReviewService.js'
 import { kickWebhookWorker } from '../workers/webhookRetryWorker.js'
 import type { Client } from '@prisma/client'
 
@@ -82,6 +84,16 @@ export function extractAmountFromText(text: string): number | null {
  * Core Matching Algorithm for Incoming InstaPay Notifications
  */
 const IN_FLIGHT_EVENT_WINDOW_MS = 2 * 60 * 1000
+
+/**
+ * An undeclared-payer checkout can only be settled by an amount match, which is
+ * the normal flow, so that stays the default. INSTAPAY_CONFIRM_AMOUNT_ONLY=false
+ * turns those matches into review-queue items for merchants who would rather
+ * check every payment by hand.
+ */
+function confirmAmountOnlyMatches(): boolean {
+  return (process.env.INSTAPAY_CONFIRM_AMOUNT_ONLY ?? 'true').trim().toLowerCase() !== 'false'
+}
 // Statuses a notification may move into UNDERPAID/OVERPAID review.
 const MISMATCH_SOURCE_STATUSES = ['PENDING', 'EXPIRED']
 
@@ -95,7 +107,10 @@ async function recordMismatchedPayment(data: {
 }) {
   try {
     await db.mismatchedPayment.create({ data })
-  } catch (err) {
+  } catch (err: any) {
+    // P2002 = the partial unique index on (clientId, reference) for open rows.
+    // A retried receipt is the same payment; keep one review item.
+    if (err?.code === 'P2002') return
     console.error('[matcher] Failed to save mismatched payment:', err)
   }
 }
@@ -287,6 +302,16 @@ export async function processInstaPayNotification(
   const graceCutoff = new Date(now.getTime() - GRACE_PERIOD_MS)
 
   // 3. Matching Step 1: Exact match with active PENDING checkouts
+  //
+  // The receiving handle is deliberately not part of this match: the InstaPay
+  // notification carries the amount and the sender only, and it is read on the
+  // merchant's own phone, signed into the InstaPay account whose handle is set in
+  // Checkout settings. The recipient is therefore guaranteed by the device and the
+  // app, not by the notification text. Keep the detector on that phone; a second
+  // InstaPay account on the same phone would break the assumption.
+  // One receipt must produce one review item: a sender mismatch is already a
+  // recorded mismatch, so the unmatched branch below must not add a second row.
+  let mismatchRecorded = false
   let match = await db.transaction.findFirst({
     where: {
       clientId: client.id,
@@ -356,7 +381,6 @@ export async function processInstaPayNotification(
         clientId: client.id,
         purpose: 'CHECKOUT',
         paymentMethod: 'INSTAPAY',
-        allowPaymentChoice: false,
         amountCents: receivedAmountCents,
         amountEgp: receivedAmountRounded,
         status: { in: ['PENDING', 'EXPIRED'] },
@@ -365,6 +389,10 @@ export async function processInstaPayNotification(
       orderBy: { createdAt: 'asc' },
     })
 
+    // A customer-choice checkout stays eligible here: it names no payer until the
+    // customer picks a method, so an InstaPay payment for its exact amount is the
+    // only signal that can settle it.
+
     // Priority A: Single active PENDING checkout
     const activePendingMatches = potentialMatches.filter(
       (m) => m.status === 'PENDING' && m.expiresAt > now
@@ -372,9 +400,16 @@ export async function processInstaPayNotification(
 
     if (activePendingMatches.length === 1) {
       const candidate = activePendingMatches[0]
-      if (candidate.senderHandle === 'pending@instapay' || normalizeHandle(candidate.senderHandle) === senderHandle) {
+      if (normalizeHandle(candidate.senderHandle) === senderHandle) {
         match = candidate
         console.log(`[matcher] Fallback matched single active pending checkout: ${match.sessionId}`)
+      } else if (candidate.senderHandle === 'pending@instapay') {
+        if (confirmAmountOnlyMatches()) {
+          match = candidate
+          console.log(`[matcher] Fallback matched the only open checkout for ${receivedAmountRounded} EGP: ${match.sessionId}`)
+        } else {
+          console.warn(`[matcher] Amount-only match for ${receivedAmountRounded} EGP parked for review (INSTAPAY_CONFIRM_AMOUNT_ONLY=false)`)
+        }
       }
     } else if (activePendingMatches.length > 1) {
       // Several active checkouts share this amount. Only an unambiguous owner may be
@@ -412,20 +447,23 @@ export async function processInstaPayNotification(
           reference,
           status: 'SENDER_MISMATCH',
         })
+        mismatchRecorded = true
       }
     }
   }
 
   // 7. Unmatched / Orphaned / Ambiguous Payment
   if (!match) {
-    await recordMismatchedPayment({
-      clientId: client.id,
-      senderHandle,
-      amountEgp: receivedAmountRounded,
-      amountCents: receivedAmountCents,
-      reference,
-      status: 'UNMATCHED',
-    })
+    if (!mismatchRecorded) {
+      await recordMismatchedPayment({
+        clientId: client.id,
+        senderHandle,
+        amountEgp: receivedAmountRounded,
+        amountCents: receivedAmountCents,
+        reference,
+        status: 'UNMATCHED',
+      })
+    }
 
     await finalizeIncomingEvent(ambiguousCandidates ? 'AMBIGUOUS' : 'UNMATCHED')
 
@@ -444,23 +482,20 @@ export async function processInstaPayNotification(
     // Moves the checkout into a review status only while it is still open, so a
     // concurrent confirmation is never overwritten. A lost race keeps this
     // payment visible in the review queue instead of silently dropping it.
-    const flagForReview = async (reviewStatus: 'UNDERPAID' | 'OVERPAID', webhookEvent: string): Promise<MatchResult> => {
-      const updated = await db.$transaction(async (txDb) => {
-        const changed = await txDb.transaction.updateMany({
-          where: { id: match.id, clientId: client.id, paymentMethod: 'INSTAPAY', status: { in: MISMATCH_SOURCE_STATUSES } },
-          data: {
-            status: reviewStatus, detectedRef: reference, detectedAt: now,
-            detectedAmountEgp: receivedAmountRounded, detectedAmountCents: receivedAmountCents,
-          },
-        })
-        if (changed.count !== 1) return null
-        const row = await txDb.transaction.findUniqueOrThrow({ where: { id: match.id } })
-        await txDb.incomingPaymentEvent.update({
-          where: { id: incomingEventId, clientId: client.id, result: 'PROCESSING' },
-          data: { result: reviewStatus, sessionId: row.sessionId },
-        })
-        await enqueueWebhookOutbox(txDb, row, client, webhookEvent)
-        return row
+    const flagForReview = async (reviewStatus: 'UNDERPAID' | 'OVERPAID', webhookEvent: 'payment.underpaid' | 'payment.overpaid'): Promise<MatchResult> => {
+      const updated = await flagCheckoutForReview({
+        client,
+        transactionId: match.id,
+        paymentMethod: 'INSTAPAY',
+        sourceStatuses: MISMATCH_SOURCE_STATUSES,
+        reviewStatus,
+        webhookEvent,
+        incomingEventId,
+        senderHandle,
+        reference,
+        detectedAt: now,
+        detectedAmountEgp: receivedAmountRounded,
+        detectedAmountCents: receivedAmountCents,
       })
 
       if (!updated) {
@@ -482,18 +517,6 @@ export async function processInstaPayNotification(
         }
       }
 
-      emitCheckoutUpdate({
-        sessionId: updated.sessionId,
-        status: reviewStatus,
-        amountEgp: updated.amountEgp,
-        detectedAmountEgp: updated.detectedAmountEgp,
-        senderHandle: updated.senderHandle,
-        detectedRef: updated.detectedRef,
-        detectedAt: updated.detectedAt?.toISOString(),
-      })
-
-      void kickWebhookWorker()
-
       return {
         ok: true,
         matched: false,
@@ -504,42 +527,27 @@ export async function processInstaPayNotification(
       }
     }
 
-    // CASE A: Underpayment
-    if (receivedAmountCents < requestedAmountCents) {
-      const shortageCents = requestedAmountCents - receivedAmountCents
-      const shortageEgp = fromEgpCents(shortageCents) ?? (shortageCents / 100)
-      const toleranceEgp = client.underpaidToleranceEnabled ? (client.underpaidToleranceEgp ?? 0) : 0
-      const toleranceCents = toEgpCents(toleranceEgp)
+    if (receivedAmountCents !== requestedAmountCents) {
+      const decision = decideAmountDiscrepancy(client, requestedAmountCents, receivedAmountCents)
 
-      // If underpayment is within the merchant's agreed precision tolerance:
-      if (client.underpaidToleranceEnabled && shortageCents <= toleranceCents) {
-        console.log(
-          `[matcher] Underpayment of ${shortageEgp.toFixed(2)} EGP is within agreed merchant precision tolerance (${toleranceEgp.toFixed(2)} EGP). Auto-confirming session ${match.sessionId}`
-        )
-        // Proceed to Step 9 (auto-confirm transaction with detectedAmountEgp recorded)
-      } else {
+      if (decision.outcome === 'UNDERPAID') {
         // Exceeds tolerance or tolerance disabled -> mark UNDERPAID and route to Manual Review Queue
         return flagForReview('UNDERPAID', 'payment.underpaid')
       }
-    }
-
-    // CASE B: Overpayment
-    if (receivedAmountCents > requestedAmountCents) {
-      const excessCents = receivedAmountCents - requestedAmountCents
-      const excessEgp = fromEgpCents(excessCents) ?? (excessCents / 100)
-      const autoAccept = client.autoAcceptOverpaid ?? true
-      const maxExcessEgp = client.overpaidMaxExcessEgp
-
-      const isWithinLimit = maxExcessEgp == null || excessEgp <= maxExcessEgp
-
-      if (autoAccept && isWithinLimit) {
-        console.log(
-          `[matcher] Overpayment of +${excessEgp.toFixed(2)} EGP auto-accepted per merchant policy. Auto-confirming session ${match.sessionId}`
-        )
-        // Proceed to Step 9 (auto-confirm transaction with detectedAmountEgp recorded)
-      } else {
+      if (decision.outcome === 'OVERPAID') {
         // Flag for manual review as OVERPAID
         return flagForReview('OVERPAID', 'payment.overpaid')
+      }
+      // Within the merchant's agreed precision policy -> proceed to Step 9 (auto-confirm
+      // transaction with detectedAmountEgp recorded)
+      if (receivedAmountCents < requestedAmountCents) {
+        console.log(
+          `[matcher] Underpayment of ${decision.shortageEgp.toFixed(2)} EGP is within agreed merchant precision tolerance (${decision.toleranceEgp.toFixed(2)} EGP). Auto-confirming session ${match.sessionId}`
+        )
+      } else {
+        console.log(
+          `[matcher] Overpayment of +${decision.excessEgp.toFixed(2)} EGP auto-accepted per merchant policy. Auto-confirming session ${match.sessionId}`
+        )
       }
     }
   }

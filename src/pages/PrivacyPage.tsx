@@ -17,6 +17,7 @@ import { apiUrl, getPublicSiteContent, type PublicSiteContent } from '../service
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { PublicLinks } from '../components/PublicLinks';
+import { BRAND } from '../theme/brand';
 
 interface PrivacyPageProps {
   inApp?: boolean;
@@ -87,7 +88,7 @@ export function PrivacyPage({ inApp = false }: PrivacyPageProps) {
         'بموجب موافقة صريحة من التاجر وأذونات نظام أندرويد، يعالج تطبيق NilePay Merchant حصرياً إشعارات الدفع الواردة من تطبيق إنستاباي الرسمي. يتم استخراج مبالغ التحويلات، اسم/معرّف الراسل، والرقم المرجعي وإرسالها مشفرة عبر HTTPS لمطابقة الفواتير. يتم تجاهل إشعارات أي تطبيقات أخرى بالكامل، ولا يتم حفظ أو مشاركة نصوص الإشعارات الأصلية.',
     },
     {
-      icon: <Shield size={20} color="#10b981" />,
+      icon: <Shield size={20} color={BRAND.green} />,
       titleEn: '3. Purposes & Data Processors',
       titleAr: '٣. أغراض المعالجة والجهات المعالجة للبيانات',
       contentEn:

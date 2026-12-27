@@ -1,4 +1,5 @@
 import { AdminPricingWorkspace } from '../components/AdminPricingWorkspace';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import '../components/AdminDesignSystem.css';
 import { planPromotionUpdate, pricingValidation } from '../utils/adminPricing';
 import { AdminNotificationCenter } from '../components/AdminNotificationCenter';
@@ -37,6 +38,7 @@ import { adminApi } from '../services/api';
 import { AdminSidebar } from '../components/AdminSidebar';
 import { AdminPublicSettings } from './AdminPublicSettings';
 import { AdminOperations } from '../components/AdminOperations';
+import { BRAND } from '../theme/brand';
 import { AdminTopbar } from '../components/AdminTopbar';
 import { useTheme } from '../context/ThemeContext';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
@@ -776,7 +778,7 @@ export function AdminPortalPage() {
     const error = pricingValidation('plan', editingPlan);
     if (error) { showToast(error, 'error'); return; }
     const promotion = planPromotionUpdate(editingPlan, plans.find(p => p.name === editingPlan.name) || {});
-    if (!window.confirm(`Save ${editingPlan.name}: ${editingPlan.priceEgp} EGP, ${editingPlan.maxTransactions} transactions, ${editingPlan.periodDays} days, ${editingPlan.isActive !== false ? 'available' : 'hidden'}? Catalog changes take effect immediately. ${promotion.offerPriceEgp !== undefined ? `Promotion: ${promotion.offerPriceEgp} EGP for ${promotion.offerValidDays} days from today.` : promotion.clearOffer ? 'No promotion will apply.' : 'The existing promotion deadline is preserved.'}`)) return;
+    if (!window.confirm(`Save ${editingPlan.name}: ${formatMoney(editingPlan.priceEgp, false)}, ${editingPlan.maxTransactions} transactions, ${editingPlan.periodDays} days, ${editingPlan.isActive !== false ? 'available' : 'hidden'}? Catalog changes take effect immediately. ${promotion.offerPriceEgp !== undefined ? `Promotion: ${formatMoney(promotion.offerPriceEgp, false)} for ${promotion.offerValidDays} days from today.` : promotion.clearOffer ? 'No promotion will apply.' : 'The existing promotion deadline is preserved.'}`)) return;
     setPlanSaving(true);
     try {
       const res = await adminApi.updatePlan({
@@ -819,7 +821,7 @@ export function AdminPortalPage() {
     if (!editingBundle || bundleSaving) return;
     const error = pricingValidation('bundle', editingBundle);
     if (error) { showToast(error, 'error'); return; }
-    if (!window.confirm(`${editingBundle.id ? 'Update' : 'Create'} ${editingBundle.displayName}: ${editingBundle.priceEgp} EGP for ${editingBundle.extraTx} extra transactions, ${editingBundle.isActive !== false ? 'available in merchant billing' : 'hidden'}?`)) return;
+    if (!window.confirm(`${editingBundle.id ? 'Update' : 'Create'} ${editingBundle.displayName}: ${formatMoney(editingBundle.priceEgp, false)} for ${editingBundle.extraTx} extra transactions, ${editingBundle.isActive !== false ? 'available in merchant billing' : 'hidden'}?`)) return;
     if (!editingBundle.displayName?.trim() || !editingBundle.name?.trim()) {
       showToast('Bundle key and display name are required', 'error');
       return;
@@ -896,7 +898,7 @@ export function AdminPortalPage() {
     if (error) { showToast(error, 'error'); return; }
     const recipient = merchants.find(m => m.id === editingOffer.clientId);
     if (!recipient || recipient.approvalStatus !== 'APPROVED') { showToast('Select an approved merchant.', 'error'); return; }
-    if (!window.confirm(`${editingOffer.id ? 'Update offer for' : 'Send private offer to'} ${recipient.businessName}: ${editingOffer.priceEgp} EGP, ${editingOffer.maxTransactions} transactions for ${editingOffer.periodDays} days, valid for ${editingOffer.validDays} days?`)) return;
+    if (!window.confirm(`${editingOffer.id ? 'Update offer for' : 'Send private offer to'} ${recipient.businessName}: ${formatMoney(editingOffer.priceEgp, false)}, ${editingOffer.maxTransactions} transactions for ${editingOffer.periodDays} days, valid for ${editingOffer.validDays} days?`)) return;
     setOfferSaving(true);
     try {
       const payload = {
@@ -1500,10 +1502,10 @@ export function AdminPortalPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <span style={{ fontSize: '13px', color: textSecondary }}>Processed Volume</span>
-              <DollarSign size={18} color="#10b981" />
+              <DollarSign size={18} color={BRAND.green} />
             </div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: '#34d399' }}>
-              {(stats?.totalVolumeEgp ?? 0).toFixed(2)} EGP
+            <div style={{ fontSize: '24px', fontWeight: 800, color: BRAND.soft }}>
+              {formatMoney((stats?.totalVolumeEgp ?? 0), false)}
             </div>
             <div style={{ fontSize: '12px', color: textSecondary, marginTop: '4px' }}>
               Across {stats?.confirmedTransactions ?? 0} confirmed payments
@@ -1542,14 +1544,14 @@ export function AdminPortalPage() {
                 <h3 style={{ margin: 0, color: textPrimary, fontSize: '16px', fontWeight: 800 }}>Operational health</h3>
                 <p style={{ margin: '4px 0 0', color: textSecondary, fontSize: '12px' }}>Live availability across critical gateway services</p>
               </div>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '999px', backgroundColor: 'rgba(16,185,129,.12)', color: '#34d399', fontSize: '11px', fontWeight: 700 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '999px', backgroundColor: 'rgba(16,185,129,.12)', color: BRAND.soft, fontSize: '11px', fontWeight: 700 }}>
                 <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 8px #22c55e' }} /> Live
               </span>
             </div>
             {[
               { label: 'Approved merchant access', value: merchantAvailability, detail: `${stats?.activeClients ?? 0} of ${stats?.approvedClients ?? 0} active`, color: '#6366f1' },
               { label: 'Detector availability', value: detectorAvailability, detail: `${stats?.onlineDetectors ?? 0} of ${stats?.totalDetectors ?? 0} online`, color: '#0ea5e9' },
-              { label: 'Recent webhook success', value: recentWebhookSuccessRate ?? 100, detail: recentWebhookSuccessRate === null ? 'No recent deliveries' : `${recentWebhookSuccessRate}% successful`, color: '#10b981' },
+              { label: 'Recent webhook success', value: recentWebhookSuccessRate ?? 100, detail: recentWebhookSuccessRate === null ? 'No recent deliveries' : `${recentWebhookSuccessRate}% successful`, color: BRAND.accent },
             ].map((health) => (
               <div key={health.label} style={{ marginBottom: '17px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '7px', fontSize: '12px' }}>
@@ -1605,8 +1607,8 @@ export function AdminPortalPage() {
                   <tr key={tx.id} style={{ borderTop: `1px solid ${isDark ? 'rgba(51,65,85,.35)' : '#eef2f7'}` }}>
                     <td style={{ padding: '13px 20px', color: textPrimary, fontSize: '12px', fontWeight: 650 }}>{tx.client?.businessName || 'Unknown merchant'}</td>
                     <td style={{ padding: '13px 20px', color: '#38bdf8', fontSize: '11px', fontFamily: 'monospace' }}>{tx.sessionId}</td>
-                    <td style={{ padding: '13px 20px', color: textPrimary, fontSize: '12px', fontWeight: 750 }}>{Number(tx.amountEgp).toFixed(2)} EGP</td>
-                    <td style={{ padding: '13px 20px' }}><span style={{ padding: '3px 8px', borderRadius: '999px', backgroundColor: tx.status === 'CONFIRMED' ? 'rgba(16,185,129,.13)' : 'rgba(245,158,11,.13)', color: tx.status === 'CONFIRMED' ? '#34d399' : '#fbbf24', fontSize: '10px', fontWeight: 800 }}>{tx.status}</span></td>
+                    <td style={{ padding: '13px 20px', color: textPrimary, fontSize: '12px', fontWeight: 750 }}>{formatMoney(Number(tx.amountEgp), false)}</td>
+                    <td style={{ padding: '13px 20px' }}><span style={{ padding: '3px 8px', borderRadius: '999px', backgroundColor: tx.status === 'CONFIRMED' ? 'rgba(16,185,129,.13)' : 'rgba(245,158,11,.13)', color: tx.status === 'CONFIRMED' ? BRAND.soft : '#fbbf24', fontSize: '10px', fontWeight: 800 }}>{tx.status}</span></td>
                     <td style={{ padding: '13px 20px', color: textSecondary, fontSize: '11px' }}>{new Date(tx.createdAt).toLocaleString()}</td>
                   </tr>
                 ))}
@@ -1635,7 +1637,7 @@ export function AdminPortalPage() {
                 {filteredMerchants.map((merchant) => {
                   const selected = selectedMerchant?.id === merchant.id;
                   return <button key={merchant.id} type="button" onClick={() => handleSelectMerchant(merchant)} style={{ width: '100%', border: selected ? '1px solid rgba(56,189,248,.55)' : surfaceBorder, borderRadius: '10px', padding: '10px', background: selected ? 'rgba(56,189,248,.10)' : 'transparent', color: textPrimary, cursor: 'pointer', textAlign: 'left' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}><strong style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{merchant.businessName}</strong><span style={{ color: merchant.approvalStatus === 'APPROVED' ? '#34d399' : merchant.approvalStatus === 'PENDING' ? '#fbbf24' : '#f87171', fontSize: '9px', fontWeight: 800 }}>{merchant.approvalStatus}</span></div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}><strong style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{merchant.businessName}</strong><span style={{ color: merchant.approvalStatus === 'APPROVED' ? BRAND.soft : merchant.approvalStatus === 'PENDING' ? '#fbbf24' : '#f87171', fontSize: '9px', fontWeight: 800 }}>{merchant.approvalStatus}</span></div>
                     <div style={{ color: textSecondary, fontSize: '10px', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{merchant.email}</div>
                   </button>;
                 })}
@@ -1645,9 +1647,9 @@ export function AdminPortalPage() {
 
             <section style={{ backgroundColor: surface, border: surfaceBorder, borderRadius: '18px', padding: 'clamp(16px, 3vw, 24px)', boxShadow: cardShadow, minHeight: '420px' }}>
               {!selectedMerchant ? <div style={{ minHeight: '360px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: textSecondary }}><Users size={32} color="#38bdf8" /><h3 style={{ margin: '13px 0 5px', color: textPrimary, fontSize: '17px' }}>Choose a merchant</h3><p style={{ margin: 0, fontSize: '12px', maxWidth: '340px' }}>Their profile, account status, contacts, plan, detector health, and delivery status will appear here.</p></div> : <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', alignItems: 'flex-start', marginBottom: '20px' }}><div><h3 style={{ margin: 0, color: textPrimary, fontSize: '21px', fontWeight: 850 }}>{selectedMerchant.businessName}</h3><p style={{ margin: '5px 0 0', color: textSecondary, fontSize: '12px' }}>{selectedMerchant.businessType || 'Merchant account'} · Joined {new Date(selectedMerchant.createdAt).toLocaleDateString()}</p></div><span style={{ padding: '6px 9px', borderRadius: '999px', backgroundColor: selectedMerchant.isActive ? 'rgba(16,185,129,.12)' : 'rgba(239,68,68,.12)', color: selectedMerchant.isActive ? '#34d399' : '#f87171', fontSize: '11px', fontWeight: 800 }}>{selectedMerchant.isActive ? 'ACTIVE' : 'INACTIVE'}</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', alignItems: 'flex-start', marginBottom: '20px' }}><div><h3 style={{ margin: 0, color: textPrimary, fontSize: '21px', fontWeight: 850 }}>{selectedMerchant.businessName}</h3><p style={{ margin: '5px 0 0', color: textSecondary, fontSize: '12px' }}>{selectedMerchant.businessType || 'Merchant account'} · Joined {new Date(selectedMerchant.createdAt).toLocaleDateString()}</p></div><span style={{ padding: '6px 9px', borderRadius: '999px', backgroundColor: selectedMerchant.isActive ? 'rgba(16,185,129,.12)' : 'rgba(239,68,68,.12)', color: selectedMerchant.isActive ? BRAND.soft : '#f87171', fontSize: '11px', fontWeight: 800 }}>{selectedMerchant.isActive ? 'ACTIVE' : 'INACTIVE'}</span></div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '18px' }}>{[
-                  { label: 'Approval', value: selectedMerchant.approvalStatus, color: selectedMerchant.approvalStatus === 'APPROVED' ? '#34d399' : '#fbbf24' }, { label: 'Current plan', value: selectedMerchant.subscriptionPlan, color: '#a5b4fc' }, { label: 'Transaction usage', value: `${selectedMerchant.txCount} / ${selectedMerchant.txLimit}`, color: '#38bdf8' }, { label: 'Detector health', value: overviewLoading ? 'Loading…' : merchantOverview ? `${merchantOverview.detectorOnlineCount} / ${merchantOverview.detectorDevices.length} online` : 'Unavailable', color: '#c084fc' },
+                  { label: 'Approval', value: selectedMerchant.approvalStatus, color: selectedMerchant.approvalStatus === 'APPROVED' ? BRAND.soft : '#fbbf24' }, { label: 'Current plan', value: selectedMerchant.subscriptionPlan, color: '#a5b4fc' }, { label: 'Transaction usage', value: `${selectedMerchant.txCount} / ${selectedMerchant.txLimit}`, color: '#38bdf8' }, { label: 'Detector health', value: overviewLoading ? 'Loading…' : merchantOverview ? `${merchantOverview.detectorOnlineCount} / ${merchantOverview.detectorDevices.length} online` : 'Unavailable', color: '#c084fc' },
                 ].map((item) => <div key={item.label} style={{ padding: '12px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>{item.label}</div><div style={{ color: item.color, marginTop: '6px', fontSize: '13px', fontWeight: 800 }}>{item.value}</div></div>)}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
                   <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Contact</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>{selectedMerchant.email}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '12px' }}>{selectedMerchant.whatsappNumber || 'No phone number'}</div></div>
@@ -1671,7 +1673,7 @@ export function AdminPortalPage() {
                     )}
                   </div>
                   <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Integration</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>Webhook: {selectedMerchant.webhookUrl ? 'Configured' : 'Not configured'}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px' }}>{merchantOverview ? `${merchantOverview.webhookSuccess} / ${merchantOverview.webhookTotal} deliveries succeeded` : 'Delivery data loading…'}</div></div>
-                  <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Payment monitoring</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>{merchantOverview ? `${merchantOverview.totalTransactions} transactions · ${merchantOverview.transactionsByStatus.CONFIRMED || 0} confirmed` : 'Loading activity…'}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px' }}>{merchantOverview ? `${merchantOverview.confirmedVolumeEgp.toFixed(2)} EGP confirmed volume` : ''}</div></div>
+                  <div style={{ padding: '13px', borderRadius: '10px', backgroundColor: isDark ? '#0f172a' : '#f8fafc', border: surfaceBorder }}><div style={{ color: textSecondary, fontSize: '10px', fontWeight: 750, textTransform: 'uppercase' }}>Payment monitoring</div><div style={{ color: textPrimary, marginTop: '7px', fontSize: '12px' }}>{merchantOverview ? `${merchantOverview.totalTransactions} transactions · ${merchantOverview.transactionsByStatus.CONFIRMED || 0} confirmed` : 'Loading activity…'}</div><div style={{ color: textSecondary, marginTop: '4px', fontSize: '11px' }}>{merchantOverview ? `${formatMoney(merchantOverview.confirmedVolumeEgp, false)} confirmed volume` : ''}</div></div>
                 </div>
                 <button type="button" onClick={() => navigateToTab('merchants', selectedMerchant.id)} style={{ marginTop: '18px', padding: '9px 12px', borderRadius: '8px', border: '1px solid rgba(56,189,248,.35)', background: 'rgba(56,189,248,.10)', color: '#38bdf8', fontSize: '12px', fontWeight: 750, cursor: 'pointer' }}>Open full controls, credentials & actions →</button>
               </>}
@@ -1837,7 +1839,7 @@ export function AdminPortalPage() {
                                   : isPending
                                   ? 'rgba(245, 158, 11, 0.15)'
                                   : 'rgba(239, 68, 68, 0.15)',
-                                color: isApproved ? '#34d399' : isPending ? '#fbbf24' : '#f87171',
+                                color: isApproved ? BRAND.soft : isPending ? '#fbbf24' : '#f87171',
                               }}
                             >
                               {m.approvalStatus}
@@ -1851,7 +1853,7 @@ export function AdminPortalPage() {
 
                           <td style={{ padding: '14px 20px', fontSize: '13px', color: '#cbd5e1' }}>
                             {m.detectorDevices?.[0] && Date.now() - new Date(m.detectorDevices[0].lastSeenAt).getTime() <= 5 * 60 * 1000 ? (
-                              <span style={{ color: '#34d399', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span style={{ color: BRAND.soft, display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <CheckCircle2 size={14} /> Online
                               </span>
                             ) : (
@@ -2063,7 +2065,7 @@ export function AdminPortalPage() {
                           {tx.client?.businessName || '—'}
                         </td>
                         <td style={{ padding: '14px 20px', fontSize: '14px', fontWeight: 700, color: '#ffffff' }}>
-                          {tx.amountEgp.toFixed(2)} EGP
+                          {formatMoney(tx.amountEgp, false)}
                         </td>
                         <td style={{ padding: '14px 20px', fontSize: '13px', color: '#94a3b8' }}>
                           {tx.senderHandle}
@@ -2086,7 +2088,7 @@ export function AdminPortalPage() {
                                   : 'rgba(255, 255, 255, 0.08)',
                               color:
                                 tx.status === 'CONFIRMED'
-                                  ? '#34d399'
+                                  ? BRAND.soft
                                   : tx.status === 'UNDERPAID'
                                   ? '#fbbf24'
                                   : '#cbd5e1',
@@ -2108,7 +2110,7 @@ export function AdminPortalPage() {
                                 backgroundColor: 'rgba(16, 185, 129, 0.15)',
                                 border: '1px solid rgba(16, 185, 129, 0.4)',
                                 borderRadius: '6px',
-                                color: '#34d399',
+                                color: BRAND.soft,
                                 fontSize: '12px',
                                 cursor: 'pointer',
                               }}
@@ -2265,7 +2267,7 @@ export function AdminPortalPage() {
                               backgroundColor: w.isSuccess
                                 ? 'rgba(16, 185, 129, 0.2)'
                                 : 'rgba(239, 68, 68, 0.2)',
-                              color: w.isSuccess ? '#34d399' : '#f87171',
+                              color: w.isSuccess ? BRAND.soft : '#f87171',
                               border: w.isSuccess
                                 ? '1px solid rgba(16, 185, 129, 0.3)'
                                 : '1px solid rgba(239, 68, 68, 0.3)',
@@ -2653,11 +2655,11 @@ export function AdminPortalPage() {
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '18px' }}>
                     {[
-                      { label: 'Account access', value: selectedMerchant.isActive ? 'Active' : 'Suspended', color: selectedMerchant.isActive ? '#34d399' : '#f87171' },
+                      { label: 'Account access', value: selectedMerchant.isActive ? 'Active' : 'Suspended', color: selectedMerchant.isActive ? BRAND.soft : '#f87171' },
                       { label: 'Detector health', value: `${merchantOverview.detectorOnlineCount} / ${merchantOverview.detectorDevices.length} online`, color: merchantOverview.detectorOnlineCount ? '#38bdf8' : '#fbbf24' },
                       { label: 'Active sessions', value: String(merchantOverview.activeSessions), color: '#c084fc' },
-                      { label: 'Confirmed volume', value: `${merchantOverview.confirmedVolumeEgp.toFixed(2)} EGP`, color: '#34d399' },
-                      { label: 'Webhook success', value: merchantOverview.webhookSuccessRate === null ? 'No deliveries' : `${merchantOverview.webhookSuccessRate}%`, color: merchantOverview.webhookSuccessRate !== null && merchantOverview.webhookSuccessRate >= 90 ? '#34d399' : '#fbbf24' },
+                      { label: 'Confirmed volume', value: `${formatMoney(merchantOverview.confirmedVolumeEgp, false)}`, color: BRAND.soft },
+                      { label: 'Webhook success', value: merchantOverview.webhookSuccessRate === null ? 'No deliveries' : `${merchantOverview.webhookSuccessRate}%`, color: merchantOverview.webhookSuccessRate !== null && merchantOverview.webhookSuccessRate >= 90 ? BRAND.soft : '#fbbf24' },
                     ].map((metric) => (
                       <div key={metric.label} style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0f172a', border: '1px solid rgba(255,255,255,.07)' }}>
                         <div style={{ color: '#64748b', fontSize: '10px', textTransform: 'uppercase', fontWeight: 700 }}>{metric.label}</div>
@@ -2670,7 +2672,7 @@ export function AdminPortalPage() {
                     <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0f172a', fontSize: '12px', color: '#cbd5e1' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', fontWeight: 700, marginBottom: '7px' }}><Activity size={14} /> Payment monitoring</div>
                       <div>{merchantOverview.totalTransactions} total • {merchantOverview.transactionsByStatus.CONFIRMED || 0} confirmed • {merchantOverview.unmatchedPayments} unmatched</div>
-                      <div style={{ color: '#64748b', marginTop: '5px' }}>Latest: {merchantOverview.latestTransaction ? `${merchantOverview.latestTransaction.status} • ${merchantOverview.latestTransaction.amountEgp.toFixed(2)} EGP • ${new Date(merchantOverview.latestTransaction.createdAt).toLocaleString()}` : 'No transactions'}</div>
+                      <div style={{ color: '#64748b', marginTop: '5px' }}>Latest: {merchantOverview.latestTransaction ? `${merchantOverview.latestTransaction.status} • ${formatMoney(merchantOverview.latestTransaction.amountEgp, false)} • ${new Date(merchantOverview.latestTransaction.createdAt).toLocaleString()}` : 'No transactions'}</div>
                     </div>
                     <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: '#0f172a', fontSize: '12px', color: '#cbd5e1' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', fontWeight: 700, marginBottom: '7px' }}><Wifi size={14} /> Integration activity</div>
@@ -2685,7 +2687,7 @@ export function AdminPortalPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 10px' }}>
                 <h4 style={{ margin: 0, fontSize: '12px', textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '.06em' }}>Integration credentials</h4>
                 {revealedCreds[selectedMerchant.id] ? (
-                  <span style={{ fontSize: '11px', color: '#34d399', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <span style={{ fontSize: '11px', color: BRAND.soft, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <CheckCircle2 size={13} /> Decrypted (Audit-Logged)
                   </span>
                 ) : (
@@ -2735,7 +2737,7 @@ export function AdminPortalPage() {
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: copiedKey === 'apiKey' ? '#34d399' : '#94a3b8',
+                          color: copiedKey === 'apiKey' ? BRAND.soft : '#94a3b8',
                           cursor: 'pointer',
                         }}
                       >
@@ -2768,7 +2770,7 @@ export function AdminPortalPage() {
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: copiedKey === 'detectToken' ? '#34d399' : '#94a3b8',
+                          color: copiedKey === 'detectToken' ? BRAND.soft : '#94a3b8',
                           cursor: 'pointer',
                         }}
                       >
@@ -2801,7 +2803,7 @@ export function AdminPortalPage() {
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: copiedKey === 'webhookSecret' ? '#34d399' : '#94a3b8',
+                          color: copiedKey === 'webhookSecret' ? BRAND.soft : '#94a3b8',
                           cursor: 'pointer',
                         }}
                       >
@@ -2854,7 +2856,7 @@ export function AdminPortalPage() {
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '14px' }}>
                   {selectedMerchant.approvalStatus === 'APPROVED' && (
-                    <button onClick={handleMerchantAccess} disabled={merchantAction !== null} style={{ padding: '9px 12px', borderRadius: '8px', border: `1px solid ${selectedMerchant.isActive ? 'rgba(239,68,68,.45)' : 'rgba(16,185,129,.45)'}`, background: selectedMerchant.isActive ? 'rgba(239,68,68,.12)' : 'rgba(16,185,129,.12)', color: selectedMerchant.isActive ? '#f87171' : '#34d399', cursor: 'pointer', display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                    <button onClick={handleMerchantAccess} disabled={merchantAction !== null} style={{ padding: '9px 12px', borderRadius: '8px', border: `1px solid ${selectedMerchant.isActive ? 'rgba(239,68,68,.45)' : 'rgba(16,185,129,.45)'}`, background: selectedMerchant.isActive ? 'rgba(239,68,68,.12)' : 'rgba(16,185,129,.12)', color: selectedMerchant.isActive ? '#f87171' : BRAND.soft, cursor: 'pointer', display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
                       <Power size={14} /> {merchantAction === 'access' ? 'Updating...' : selectedMerchant.isActive ? 'Suspend access' : 'Reactivate access'}
                     </button>
                   )}

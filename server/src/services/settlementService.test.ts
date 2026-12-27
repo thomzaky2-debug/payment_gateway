@@ -78,6 +78,9 @@ test('ordinary checkout settlement transitions status and consumes quota in one 
       },
     },
     webhookLog: {
+      // The outbox supersedes any older undelivered event for the same session
+      // before it queues the new one.
+      updateMany: async () => ({ count: 0 }),
       create: async (args: any) => {
         calls.push('webhook-outbox')
         queuedWebhook = args.data

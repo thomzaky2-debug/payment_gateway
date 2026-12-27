@@ -13,6 +13,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { calculateHmacSha256 } from '../utils/cryptoUtils';
 import { apiOrigin, apiUrl } from '../services/api';
+import { BRAND } from '../theme/brand';
 
 interface ApiDocsPageProps {
   inApp?: boolean;
@@ -33,6 +34,17 @@ export function ApiDocsPage({ inApp = false, subPath, onSubPathChange }: ApiDocs
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSection, setActiveSection] = useState('intro');
+
+  // The reference opens as a short index: one section expanded at a time, the
+  // rest collapsed. Every section keeps its full content and its own id.
+  const SECTION_PARENT: Record<string, string> = { 'endpoint-status': 'endpoint-create', 'endpoint-public': 'endpoint-create' };
+  const sectionKey = (id: string) => SECTION_PARENT[id] || id;
+  const openSection = (id: string) => {
+    const key = sectionKey(id);
+    const details = document.getElementById(key)?.querySelector('details');
+    if (details) details.open = true;
+    setActiveSection(key);
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // SDK selector state
@@ -93,11 +105,13 @@ export function ApiDocsPage({ inApp = false, subPath, onSubPathChange }: ApiDocs
     const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim();
     const target = (subPath || rawHash.replace(/^(?:docs|api-docs|documentation)\/?/, '')).trim();
     if (target) {
-      setActiveSection(target);
+      openSection(target);
       const el = document.getElementById(target);
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
+        window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth' }), 60);
       }
+    } else {
+      openSection('intro');
     }
   }, [location, subPath]);
 
@@ -130,13 +144,16 @@ export function ApiDocsPage({ inApp = false, subPath, onSubPathChange }: ApiDocs
   };
 
   const scrollTo = (id: string) => {
-    setActiveSection(id);
+    openSection(id);
     setMobileMenuOpen(false);
     const element = document.getElementById(id);
     if (element) {
       const yOffset = -80;
-      const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
-      window.scrollTo({ top: y, behavior: 'smooth' });
+      // The section has to be expanded before its position can be measured.
+      window.setTimeout(() => {
+        const y = element.getBoundingClientRect().top + window.pageYOffset + yOffset;
+        window.scrollTo({ top: y, behavior: 'smooth' });
+      }, 60);
       if (inApp) {
         if (onSubPathChange) {
           onSubPathChange(id);
@@ -162,7 +179,7 @@ export function ApiDocsPage({ inApp = false, subPath, onSubPathChange }: ApiDocs
   const codeText = '#e2e8f0';
   const accentSky = '#38bdf8';
   const accentIndigo = '#6366f1';
-  const accentEmerald = '#10b981';
+  const accentEmerald = BRAND.green;
   const accentRose = '#f43f5e';
   const accentAmber = '#f59e0b';
 
@@ -726,8 +743,8 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
       group: isRtl ? 'واجهة برمجة التطبيقات' : 'REST API Reference',
       items: [
         { id: 'endpoint-create', label: 'POST /v1/checkout/create', icon: Terminal, badge: 'POST', badgeColor: '#38bdf8' },
-        { id: 'endpoint-status', label: 'GET /v1/checkout/status', icon: Terminal, badge: 'GET', badgeColor: '#10b981' },
-        { id: 'endpoint-public', label: 'GET /checkout/:id', icon: Terminal, badge: 'GET', badgeColor: '#10b981' },
+        { id: 'endpoint-status', label: 'GET /v1/checkout/status', icon: Terminal, badge: 'GET', badgeColor: BRAND.green },
+        { id: 'endpoint-public', label: 'GET /checkout/:id', icon: Terminal, badge: 'GET', badgeColor: BRAND.green },
       ]
     },
     {
@@ -920,7 +937,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 height: '7px',
                 borderRadius: '50%',
                 backgroundColor: accentEmerald,
-                boxShadow: '0 0 6px #10b981',
+                boxShadow: `0 0 6px ${BRAND.green}`,
                 animation: 'pulse 2s infinite',
               }}
             />
@@ -1409,13 +1426,17 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
           </div>
 
           {/* ──────────────── SECTION 1: ARCHITECTURE & PAYMENT FLOW ──────────────── */}
-          <section id="intro" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="intro" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentSky, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '1. البنية التحتية وتدفق عملية الدفع' : '1. Architecture & Payment Flow'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -1468,7 +1489,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                     step: '04',
                     title: isRtl ? 'إرسال الويب هوك' : '4. Signed Webhook',
                     desc: isRtl ? 'ترسل البوابة إشعاراً موقعاً بـ HMAC-SHA256 لسيرفرك لتأكيد الطلب فوراً.' : 'Gateway delivers cryptographically signed HMAC-SHA256 webhook with payment.confirmed.',
-                    color: '#10b981',
+                    color: BRAND.accent,
                   },
                 ].map((s, idx) => (
                   <div
@@ -1496,18 +1517,36 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 ))}
               </div>
             </div>
+          </div>
+            </details>
           </section>
 
-          <MerchantIntegrationGuide baseUrl={baseUrl} />
+          {/* Long-form walkthrough: collapsed so the reference stays scannable. */}
+          <details style={{ marginBottom: '24px' }}>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+              <div style={{ width: '4px', height: '22px', backgroundColor: accentEmerald, borderRadius: '2px' }} />
+              <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
+                {isRtl ? 'دليل التكامل الكامل — من الطلب حتى التسليم' : 'Complete integration guide — order to fulfillment'}
+              </h2>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
+              <MerchantIntegrationGuide baseUrl={baseUrl} />
+            </div>
+          </details>
 
           {/* ──────────────── SECTION 2: AUTHENTICATION & ENVIRONMENTS ──────────────── */}
-          <section id="auth" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="auth" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentIndigo, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '2. المصادقة والبيئات' : '2. Authentication & Environments'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -1595,16 +1634,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 </tbody>
               </table>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 3: REST API REFERENCE ──────────────── */}
-          <section id="endpoint-create" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="endpoint-create" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentSky, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '3. مرجع الـ REST API' : '3. REST API Reference'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             {/* Endpoint 1: POST /api/v1/checkout/create */}
             <div
@@ -1892,16 +1937,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                   : 'Public endpoint without Authorization header. Used by the customer payment page UI to display live transfer instructions and expiry counter.'}
               </p>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 4: WEBHOOKS & HMAC-SHA256 ──────────────── */}
-          <section id="webhooks" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="webhooks" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentEmerald, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '4. ترويسات وأمان الويب هوك (HMAC-SHA256)' : '4. Webhook Architecture & Signature Verification'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2026,16 +2077,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                                   └── CRM / ERP      (Sync accounting & analytics)`}
               </pre>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 5: EVENT CATALOG ──────────────── */}
-          <section id="events" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="events" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentRose, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '5. دليل أحداث الويب هوك (Event Catalog)' : '5. Webhook Events Catalog'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2046,7 +2103,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
             {/* Event Tabs */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
               {[
-                { id: 'confirmed', label: 'payment.confirmed', color: '#10b981' },
+                { id: 'confirmed', label: 'payment.confirmed', color: BRAND.accent },
                 { id: 'underpaid', label: 'payment.underpaid', color: '#f59e0b' },
                 { id: 'overpaid', label: 'payment.overpaid', color: '#38bdf8' },
                 { id: 'expired', label: 'payment.expired', color: '#f43f5e' },
@@ -2111,16 +2168,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 {JSON.stringify(eventPayloads[selectedEventTab], null, 2)}
               </pre>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 6: INTERACTIVE LIVE HMAC CALCULATOR ──────────────── */}
-          <section id="tester" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="tester" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: '#a855f7', borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '6. حاسبة وفاحص الويب هوك المباشر (Interactive HMAC Tester)' : '6. Live Webhook Signature Calculator & Tester'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2319,16 +2382,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 </div>
               </div>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 7: FULL SDK IMPLEMENTATIONS (5 LANGUAGES) ──────────────── */}
-          <section id="sdk" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="sdk" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentSky, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '7. أمثلة شيفرة التكامل (5 لغات برمجية)' : '7. Integration Code Examples'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2493,16 +2562,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 </pre>
               </div>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 8: ERROR HANDLING & STATUS MATRIX ──────────────── */}
-          <section id="errors" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="errors" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentRose, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '8. مصفوفة الأخطاء ورموز الـ HTTP' : '8. Error Handling & HTTP Status Matrix'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2548,16 +2623,22 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 </tbody>
               </table>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── SECTION 9: PRODUCTION READINESS CHECKLIST ──────────────── */}
-          <section id="checklist" style={{ marginBottom: '56px', scrollMarginTop: '90px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+          <section id="checklist" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+            
               <div style={{ width: '4px', height: '22px', backgroundColor: accentEmerald, borderRadius: '2px' }} />
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
                 {isRtl ? '9. قائمة التحقق للجاهزية للإنتاج (Production Checklist)' : '9. Production Launch Checklist'}
               </h2>
-            </div>
+              <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+            </summary>
+            <div style={{ paddingTop: '14px' }}>
 
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, marginBottom: '20px' }}>
               {isRtl
@@ -2662,7 +2743,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                         style={{
                           fontSize: '13px',
                           fontWeight: 700,
-                          color: checkedList[item.key] ? (isDark ? '#34d399' : '#15803d') : textPrimary,
+                          color: checkedList[item.key] ? (isDark ? BRAND.soft : '#15803d') : textPrimary,
                           marginBottom: '2px',
                           textDecoration: checkedList[item.key] ? 'none' : 'none',
                         }}
@@ -2677,6 +2758,8 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                 ))}
               </div>
             </div>
+          </div>
+            </details>
           </section>
 
           {/* ──────────────── Footer ──────────────── */}

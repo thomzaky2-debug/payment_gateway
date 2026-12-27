@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import { receiptCategory, receiptOrderNumber } from '../utils/receiptDetails';
+import { formatRelativeTime as formatRelativeTimeLocalized } from '../utils/relativeTime';
 import {
   TrendingUp,
   CreditCard,
@@ -32,6 +34,7 @@ import { useTheme } from '../context/ThemeContext';
 import { saveReceiptAsPdf } from '../utils/receiptPdf';
 import { extractCheckoutItems } from './CheckoutPayPage';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
+import { BRAND } from '../theme/brand';
 
 interface OverviewPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -133,6 +136,16 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
   const [, setTick] = useState(0);
   const [selectedTx, setSelectedTx] = useState<any | null>(null);
+
+  // Escape closes the open panel/modal.
+  useEffect(() => {
+    if (!selectedTx) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedTx(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedTx]);
   const [copiedSessionId, setCopiedSessionId] = useState(false);
 
   // Auto tick every 10s for real-time relative timestamps
@@ -198,11 +211,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
 
   const formatRelativeTime = (date: Date) => {
     try {
-      const diffSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-      if (diffSeconds < 5) return isRtl ? 'الآن' : 'Just now';
-      if (diffSeconds < 60) return isRtl ? `منذ ${diffSeconds} ث` : `${diffSeconds}s ago`;
-      if (diffSeconds < 3600) return isRtl ? `منذ ${Math.floor(diffSeconds / 60)} د` : `${Math.floor(diffSeconds / 60)}m ago`;
-      return isRtl ? `منذ ${Math.floor(diffSeconds / 3600)} س` : `${Math.floor(diffSeconds / 3600)}h ago`;
+      return formatRelativeTimeLocalized(date, isRtl);
     } catch {
       return '';
     }
@@ -367,7 +376,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           background: isDetectorOnline
             ? (isDark
               ? 'linear-gradient(135deg, rgba(16,185,129,0.15), rgba(6,182,212,0.1))'
-              : 'linear-gradient(135deg, #10b981, #06b6d4)')
+              : `linear-gradient(135deg, ${BRAND.green}, #06b6d4)`)
             : (isDark
               ? 'linear-gradient(135deg, rgba(100,116,139,0.15), rgba(51,65,85,0.2))'
               : 'linear-gradient(135deg, #64748b, #475569)'),
@@ -385,32 +394,6 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           position: 'relative',
         }}
       >
-        {/* Decorative Circles */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '-30px',
-            right: isRtl ? 'auto' : '-30px',
-            left: isRtl ? '-30px' : 'auto',
-            width: '120px',
-            height: '120px',
-            borderRadius: '50%',
-            background: isDetectorOnline ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '-50px',
-            right: isRtl ? 'auto' : '60px',
-            left: isRtl ? '60px' : 'auto',
-            width: '180px',
-            height: '180px',
-            borderRadius: '50%',
-            background: isDetectorOnline ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.02)',
-          }}
-        />
-
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', position: 'relative', zIndex: 1, minWidth: 0, flex: 1 }}>
           <div
             className="overview-hero-icon"
@@ -430,7 +413,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
             }}
           >
             {isDetectorOnline ? (
-              <Wifi size={24} color={isDark ? '#34d399' : 'white'} />
+              <Wifi size={24} color={isDark ? BRAND.soft : 'white'} />
             ) : (
               <WifiOff size={24} color={isDark ? '#94a3b8' : 'rgba(255,255,255,0.8)'} />
             )}
@@ -443,7 +426,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                   fontSize: '18px',
                   fontWeight: 800,
                   margin: 0,
-                  color: isDetectorOnline ? (isDark ? '#34d399' : 'white') : (isDark ? '#94a3b8' : 'white'),
+                  color: isDetectorOnline ? (isDark ? BRAND.soft : 'white') : (isDark ? '#94a3b8' : 'white'),
                 }}
               >
                 {isDetectorOnline
@@ -456,7 +439,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                     width: '9px',
                     height: '9px',
                     borderRadius: '50%',
-                    backgroundColor: isDark ? '#34d399' : 'white',
+                    backgroundColor: isDark ? BRAND.soft : 'white',
                     boxShadow: isDark ? '0 0 10px rgba(52,211,153,0.5)' : '0 0 10px rgba(255,255,255,0.6)',
                   }}
                 />
@@ -477,7 +460,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                   {isRtl ? 'المستلم: ' : 'Receiver: '}
                   <strong>{settings?.instapayHandle || 'InstaPay'}</strong>
                   {latestDevice?.appVersion && ` • ${latestDevice.appVersion}`}
-                  {timeSinceLastSeen !== null && ` • ${timeSinceLastSeen}s ago`}
+                  {timeSinceLastSeen !== null && ` • ${formatRelativeTimeLocalized(new Date(Date.now() - timeSinceLastSeen * 1000), isRtl)}`}
                 </>
               ) : (
                 isRtl
@@ -488,54 +471,14 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           </div>
         </div>
 
-        {/* Hero Glass Status Metrics */}
-        <div className="overview-hero-metrics" style={{ display: 'flex', gap: '10px', position: 'relative', zIndex: 1, flexWrap: 'wrap' }}>
-          <div
-            className="overview-hero-metric-pill"
-            style={{
-              padding: '10px 16px',
-              backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.18)',
-              borderRadius: '12px',
-              backdropFilter: 'blur(10px)',
-              border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.25)',
-              textAlign: 'center',
-              minWidth: '95px',
-            }}
-          >
-            <div style={{ fontSize: '10px', fontWeight: 600, color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.75)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {isRtl ? 'إيراد اليوم' : "Today's Vol"}
-            </div>
-            <div className="overview-hero-metric-val" style={{ fontSize: '15px', fontWeight: 800, color: isDark ? '#34d399' : 'white', marginTop: '2px' }}>
-              {stats?.today?.totalEgp != null ? `${Number(stats.today.totalEgp).toFixed(0)} EGP` : '0 EGP'}
-            </div>
-          </div>
-          <div
-            className="overview-hero-metric-pill"
-            style={{
-              padding: '10px 16px',
-              backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(255,255,255,0.18)',
-              borderRadius: '12px',
-              backdropFilter: 'blur(10px)',
-              border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.25)',
-              textAlign: 'center',
-              minWidth: '95px',
-            }}
-          >
-            <div style={{ fontSize: '10px', fontWeight: 600, color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.75)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {isRtl ? 'بانتظار الدفع' : 'Pending'}
-            </div>
-            <div className="overview-hero-metric-val" style={{ fontSize: '15px', fontWeight: 800, color: isDark ? '#fbbf24' : 'white', marginTop: '2px' }}>
-              {stats?.pending?.count ?? 0}
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Stats Cards Row (7 cards in grid: 4 primary + 3 conversion & review health cards) */}
       <div className="overview-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px', marginBottom: '18px' }}>
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'المؤكد اليوم' : "Today's Confirmed"}
-          value={stats?.today?.totalEgp != null ? `${Number(stats.today.totalEgp).toFixed(2)} EGP` : '0.00 EGP'}
+          value={stats?.today?.totalEgp != null ? `${formatMoney(Number(stats.today.totalEgp), isRtl)}` : formatMoney(0, isRtl)}
           subtitle={stats?.today?.count != null ? (isRtl ? `${stats.today.count} معاملة اليوم` : `${stats.today.count} orders today`) : 'Loading...'}
           trend="+100%"
           trendUp={true}
@@ -544,14 +487,16 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'إيرادات 7 أيام' : '7-Day Revenue'}
-          value={stats?.sevenDays?.totalEgp != null ? `${Number(stats.sevenDays.totalEgp).toFixed(2)} EGP` : '0.00 EGP'}
+          value={stats?.sevenDays?.totalEgp != null ? `${formatMoney(Number(stats.sevenDays.totalEgp), isRtl)}` : formatMoney(0, isRtl)}
           subtitle={stats?.sevenDays?.count != null ? (isRtl ? `${stats.sevenDays.count} معاملة` : `${stats.sevenDays.count} confirmed`) : 'Loading...'}
           icon={<CreditCard size={18} />}
-          color="#10b981"
+          color={BRAND.green}
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'بانتظار التحويل' : 'Pending Checkouts'}
           value={stats?.pending?.count != null ? `${stats.pending.count}` : '0'}
           subtitle={isRtl ? 'بانتظار الدفع' : 'Awaiting transfer'}
@@ -560,6 +505,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'الحد الشهري' : 'Plan Quota'}
           value={stats?.quota?.limit != null ? `${stats.quota.count ?? 0} / ${stats.quota.limit}` : 'Trial Plan'}
           subtitle={stats?.quota?.plan || (isRtl ? 'اشتراك نشط' : 'Active Plan')}
@@ -569,24 +515,27 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'إجمالي المحصل تاريخياً' : 'All-Time Volume'}
-          value={stats?.allTime?.totalEgp != null ? `${Number(stats.allTime.totalEgp).toFixed(2)} EGP` : '0.00 EGP'}
+          value={stats?.allTime?.totalEgp != null ? `${formatMoney(Number(stats.allTime.totalEgp), isRtl)}` : formatMoney(0, isRtl)}
           subtitle={stats?.allTime?.count != null ? (isRtl ? `${stats.allTime.count} مدفوعة ومؤكدة` : `${stats.allTime.count} confirmed total`) : 'Loading...'}
           icon={<Award size={18} />}
           color="#8b5cf6"
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'معدل النجاح' : 'Success Rate'}
           value={stats?.conversion?.rate != null ? `${stats.conversion.rate}%` : '100%'}
           subtitle={stats?.conversion?.totalSessions != null ? (isRtl ? `من أصل ${stats.conversion.totalSessions} جلسة` : `from ${stats.conversion.totalSessions} sessions`) : (isRtl ? 'نسبة التحويل' : 'Conversion')}
           trend={stats?.conversion?.rate != null && stats.conversion.rate >= 90 ? 'High' : undefined}
           trendUp={true}
           icon={<CheckCircle2 size={18} />}
-          color="#10b981"
+          color={BRAND.green}
           isDark={isDark}
         />
         <StatCard
+          isRtl={isRtl}
           title={isRtl ? 'حالات المراجعة' : 'Review Queue'}
           value={stats?.reviewQueue?.count != null ? `${stats.reviewQueue.count}` : '0'}
           subtitle={stats?.reviewQueue?.count && stats.reviewQueue.count > 0 ? (isRtl ? 'تحتاج اتخاذ قرار' : 'Action required') : (isRtl ? 'لا توجد فروقات' : 'All clear')}
@@ -615,7 +564,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
             </p>
           </div>
           <div style={{ textAlign: isRtl ? 'left' : 'right' }}>
-            <span style={{ fontSize: '13.5px', fontWeight: 800, color: checklistCompleted === 4 ? '#10b981' : '#2563eb' }}>
+            <span style={{ fontSize: '13.5px', fontWeight: 800, color: checklistCompleted === 4 ? BRAND.accent : '#2563eb' }}>
               {checklistPercent}%
             </span>
           </div>
@@ -627,7 +576,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
             style={{
               height: '100%',
               width: `${checklistPercent}%`,
-              backgroundColor: checklistCompleted === 4 ? '#10b981' : '#2563eb',
+              backgroundColor: checklistCompleted === 4 ? BRAND.green : '#2563eb',
               borderRadius: '9999px',
               transition: 'width 0.4s ease-in-out',
             }}
@@ -793,7 +742,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
 
         {loading ? (
           <div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
-            <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', color: '#10b981' }} />
+            <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', color: BRAND.accent }} />
             {isRtl ? 'جاري مزامنة المعاملات الأخيرة...' : 'Syncing recent transactions...'}
           </div>
         ) : recentTransactions.length === 0 ? (
@@ -878,21 +827,22 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                           }}
                         >
                           {isConfirmed ? (
-                            <CheckCircle2 size={16} style={{ color: '#10b981' }} />
+                            <CheckCircle2 size={16} style={{ color: BRAND.accent }} />
                           ) : (
                             <Clock size={16} style={{ color: '#f59e0b' }} />
                           )}
                         </div>
 
                         <span
+                          dir="ltr"
                           style={{
                             fontFamily: 'monospace',
                             fontSize: '13px',
                             fontWeight: 700,
                             color: isDark ? '#f8fafc' : '#0f172a',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            unicodeBidi: 'isolate',
                             whiteSpace: 'nowrap',
+                            textAlign: 'start',
                           }}
                         >
                           {tx.sessionId}
@@ -907,8 +857,12 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                           textAlign: isRtl ? 'left' : 'right',
                           flexShrink: 0,
                         }}
+                        // Direction on the element itself: the surrounding row can
+                        // resolve to LTR (session ids, handles), which flips the
+                        // number and the currency around.
+                        dir={isRtl ? 'rtl' : 'ltr'}
                       >
-                        {tx.amountEgp.toFixed(2)} EGP
+                        {formatMoney(tx.amountEgp, isRtl)}
                       </div>
                     </div>
 
@@ -995,7 +949,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                             backgroundColor: isConfirmed
                               ? (isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5')
                               : (isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7'),
-                            color: isConfirmed ? '#10b981' : '#f59e0b',
+                            color: isConfirmed ? BRAND.accent : '#f59e0b',
                             border: isConfirmed
                               ? (isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0')
                               : (isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a'),
@@ -1081,7 +1035,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                     backgroundColor: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID'
                       ? 'rgba(16, 185, 129, 0.15)'
                       : 'rgba(245, 158, 11, 0.15)',
-                    color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : '#f59e0b',
+                    color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : '#f59e0b',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1142,7 +1096,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                   backgroundColor: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID'
                     ? 'rgba(16, 185, 129, 0.15)'
                     : 'rgba(245, 158, 11, 0.15)',
-                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : '#f59e0b',
+                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : '#f59e0b',
                 }}
               >
                 {(selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID') && <CheckCircle2 size={12} />}
@@ -1153,11 +1107,11 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                 style={{
                   fontSize: '28px',
                   fontWeight: 900,
-                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : (isDark ? '#f8fafc' : '#0f172a'),
+                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : (isDark ? '#f8fafc' : '#0f172a'),
                   fontFamily: 'monospace',
                 }}
               >
-                {selectedTx.amountEgp.toFixed(2)} <span style={{ fontSize: '16px', fontWeight: 700 }}>EGP</span>
+                {formatAmount(selectedTx.amountEgp)} <span style={{ fontSize: '16px', fontWeight: 700 }}>{currencyLabel(isRtl)}</span>
               </div>
 
               <p style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b', margin: '4px 0 0 0' }}>
@@ -1192,7 +1146,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                     title="Copy Session ID"
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: isDark ? '#94a3b8' : '#64748b', display: 'inline-flex', alignItems: 'center' }}
                   >
-                    {copiedSessionId ? <Check size={13} style={{ color: '#10b981' }} /> : <Copy size={13} />}
+                    {copiedSessionId ? <Check size={13} style={{ color: BRAND.accent }} /> : <Copy size={13} />}
                   </button>
                 </div>
               </div>
@@ -1204,7 +1158,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                       ? (isRtl ? 'رقم عملية فودافون كاش:' : 'Vodafone Cash Ref ID:')
                       : (isRtl ? 'رقم الإشعار المرجعي:' : 'InstaPay Ref ID:')}
                   </span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#10b981' }}>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: BRAND.accent }}>
                     {selectedTx.detectedRef}
                   </span>
                 </div>
@@ -1247,7 +1201,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
               {selectedTx.detectedAt && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: isDark ? '1px solid #1e293b' : '1px solid #f1f5f9' }}>
                   <span style={{ color: isDark ? '#94a3b8' : '#64748b' }}>{isRtl ? 'توقيت التأكيد:' : 'Verified Time:'}</span>
-                  <span style={{ color: '#10b981', fontWeight: 600 }}>{formatTxDate(selectedTx.detectedAt, isRtl)}</span>
+                  <span style={{ color: BRAND.accent, fontWeight: 600 }}>{formatTxDate(selectedTx.detectedAt, isRtl)}</span>
                 </div>
               )}
 
@@ -1377,7 +1331,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px', fontSize: '10.5px', color: isDark ? '#94a3b8' : '#64748b', flexWrap: 'wrap' }}>
                                   <span>
                                     {isRtl ? 'سعر القطعة:' : 'Unit price:'}{' '}
-                                    <strong style={{ color: isDark ? '#f8fafc' : '#0f172a', fontFamily: 'monospace' }}>{item.unitPrice.toFixed(2)} EGP</strong>
+                                    <strong style={{ color: isDark ? '#f8fafc' : '#0f172a', fontFamily: 'monospace' }}>{formatMoney(item.unitPrice, isRtl)}</strong>
                                   </span>
                                   {item.category && (
                                     <span
@@ -1416,11 +1370,11 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                                   style={{
                                     fontSize: '13px',
                                     fontWeight: 800,
-                                    color: '#10b981',
+                                    color: BRAND.accent,
                                     fontFamily: 'monospace',
                                   }}
                                 >
-                                  {itemTotal.toFixed(2)} EGP
+                                  {formatMoney(itemTotal, isRtl)}
                                 </span>
                               </div>
                             </div>
@@ -1447,11 +1401,11 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                         style={{
                           fontSize: '14px',
                           fontWeight: 800,
-                          color: '#10b981',
+                          color: BRAND.accent,
                           fontFamily: 'monospace',
                         }}
                       >
-                        {Number(selectedTx.amountEgp || 0).toFixed(2)} EGP
+                        {formatMoney(Number(selectedTx.amountEgp || 0), isRtl)}
                       </span>
                     </div>
                   </div>
@@ -1497,7 +1451,7 @@ export function OverviewPage({ showToast, onNavigate }: OverviewPageProps) {
                   cursor: 'pointer',
                 }}
               >
-                <FileDown size={15} style={{ color: '#10b981' }} />
+                <FileDown size={15} style={{ color: BRAND.accent }} />
                 <span>{isRtl ? 'حفظ كـ PDF' : 'Save as PDF'}</span>
               </button>
 
@@ -1536,6 +1490,7 @@ function StatCard({
   color,
   isOnline,
   isDark,
+  isRtl = false,
 }: {
   title: string;
   value: string;
@@ -1545,6 +1500,7 @@ function StatCard({
   icon: React.ReactNode;
   color: string;
   isOnline?: boolean;
+  isRtl?: boolean;
   isDark?: boolean;
 }) {
   return (
@@ -1586,13 +1542,13 @@ function StatCard({
         </div>
         {isOnline && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, color: '#10b981' }}>Live</span>
+            <span style={{ fontSize: '11px', fontWeight: 600, color: BRAND.accent }}>{isRtl ? 'مباشر' : 'Live'}</span>
             <div
               style={{
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
-                backgroundColor: '#10b981',
+                backgroundColor: BRAND.green,
                 boxShadow: '0 0 0 4px rgba(16,185,129,0.2)',
               }}
             />

@@ -36,7 +36,6 @@
     <string name="open_notification_access">Set up notification access</string>
     <string name="privacy_title">Built for payment notifications only</string>
     <string name="privacy_summary">The detector processes supported InstaPay and VF-Cash receipt notifications.</string>
-    <string name="vodafone_review_hint">Verify this Vodafone Cash transfer in your wallet history, then confirm it on the NilePay website.</string>
     <string name="payment_method">Payment method</string>
     <string name="vodafone_cash">Vodafone Cash</string>
     <string name="detection_needs_setup">Needs setup</string>

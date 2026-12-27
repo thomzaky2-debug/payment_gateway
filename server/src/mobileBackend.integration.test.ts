@@ -122,9 +122,10 @@ if (isDbOnline) {
     const { checkoutRouter } = await import('./routes/checkoutRoutes.js')
     const { createCheckoutSession } = await import('./services/checkoutService.js')
     const { recordVodafoneCashReceipt } = await import('./services/vodafoneCashService.js')
-    const { confirmOrdinaryCheckout } = await import('./services/settlementService.js')
     const created = await createTestMerchant('vodafone')
-    const wallet = '01000008001'
+    // vodafoneCashNumber is unique across clients, so a fixed number makes this
+    // test fail on the second run against the same database.
+    const wallet = `0100000${String(Math.floor(Math.random() * 9000) + 1000)}`
     const payer = '01000008002'
     const walletLink = 'https://vf.eg/vfcash?id=mt&qrId=TestQr01'
     const device = await db.detectorDevice.create({
@@ -179,14 +180,10 @@ if (isDbOnline) {
     assert.equal(await recordVodafoneCashReceipt(merchant, device, receipt), 'CONFIRMED')
     assert.equal(await recordVodafoneCashReceipt(merchant, device, { ...receipt, recipientPhone: wallet }), 'DUPLICATE')
     const tx = await db.transaction.findUniqueOrThrow({ where: { sessionId: hosted.sessionId } })
-    assert.equal(tx.status, 'PENDING_VERIFICATION')
+    assert.equal(tx.status, 'CONFIRMED')
     assert.equal((await db.transaction.findUniqueOrThrow({ where: { sessionId: sameAmount.sessionId } })).status, 'PENDING')
-    assert.equal(await db.webhookLog.count({ where: { clientId: merchant.id } }), 0)
-    const settled = await confirmOrdinaryCheckout({
-      transactionId: tx.id, clientId: merchant.id, paymentMethod: 'VODAFONE_CASH',
-      allowedStatuses: ['PENDING_VERIFICATION'], detectedRef: tx.detectedRef, detectedAmountCents: tx.detectedAmountCents,
-    })
-    assert.equal(settled?.newlyConfirmed, true)
+    // A matched receipt settles on arrival, so the confirmation webhook is already queued.
+    assert.equal(await db.webhookLog.count({ where: { clientId: merchant.id } }), 1)
     const webhook = await db.webhookLog.findFirstOrThrow({ where: { clientId: merchant.id } })
     assert.equal(JSON.parse(webhook.payload).transaction.paymentMethod, 'VODAFONE_CASH')
 

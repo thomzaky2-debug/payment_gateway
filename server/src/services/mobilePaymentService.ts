@@ -1,11 +1,10 @@
 import { db } from '../db.js'
-import { expirePendingTransactions } from './transactionExpiryService.js'
 
 export const MOBILE_PAYMENT_STATUSES: Record<string, string[]> = {
   ALL: [], PENDING: ['PENDING'], CONFIRMED: ['CONFIRMED'],
   OVERPAID: ['OVERPAID'], UNDERPAID: ['UNDERPAID'],
   LATE_EXPIRED: ['EXPIRED', 'EXPIRED_PAID', 'LATE_PAYMENT'],
-  UNMATCHED: ['UNMATCHED'], RISK_REVIEW: ['HIGH_VALUE_REVIEW', 'REVIEW', 'PENDING_VERIFICATION'],
+  UNMATCHED: ['UNMATCHED'], RISK_REVIEW: ['HIGH_VALUE_REVIEW', 'REVIEW'],
   DUPLICATE_SUSPECT: ['DUPLICATE_SUSPECT'], SENDER_MISMATCH: ['HANDLE_MISMATCH'],
   FAILED: ['FAILED', 'REJECTED'],
 }
@@ -21,7 +20,7 @@ export function decodePaymentCursor(value: string): FeedCursor {
 export async function listMobilePayments(clientId: string, status: string, search: string, limit: number, cursor?: FeedCursor) {
   const statusCodes = Object.hasOwn(MOBILE_PAYMENT_STATUSES, status) ? MOBILE_PAYMENT_STATUSES[status] : undefined
   if (!statusCodes) throw new Error('Invalid status')
-  await expirePendingTransactions(clientId)
+  // Expiry is the scheduled job's job: a feed read must not mutate rows.
   const cursorWhere = (source: FeedCursor['source']) => cursor ? { OR: [
     { createdAt: { lt: new Date(cursor.at) } },
     { createdAt: new Date(cursor.at), id: source < cursor.source ? { lte: cursor.id } : { lt: cursor.id } },
@@ -34,7 +33,7 @@ export async function listMobilePayments(clientId: string, status: string, searc
       select: { id: true, sessionId: true, senderHandle: true, paymentMethod: true, amountEgp: true, detectedAmountEgp: true, status: true, createdAt: true, expiresAt: true, detectedRef: true, note: true, productCategory: true, items: true },
     }),
     status !== 'ALL' && status !== 'UNMATCHED' ? [] : db.mismatchedPayment.findMany({
-      where: { clientId, status: 'UNMATCHED', AND: [cursorWhere('unmatched'), text(['senderHandle', 'reference', 'id'])] },
+      where: { clientId, status: { in: ['UNMATCHED', 'SENDER_MISMATCH'] }, AND: [cursorWhere('unmatched'), text(['senderHandle', 'reference', 'id'])] },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
       select: { id: true, senderHandle: true, paymentMethod: true, amountEgp: true, reference: true, createdAt: true },
     }),

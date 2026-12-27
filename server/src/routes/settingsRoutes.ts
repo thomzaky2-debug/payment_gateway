@@ -77,6 +77,7 @@ const MAX_PROFILE_IMAGE_BYTES = 750 * 1024
 const MERCHANT_DEVICE_SELECT = {
   id: true, deviceId: true, name: true, appVersion: true, androidVersion: true,
   lastSeenAt: true, lastIp: true, revokedAt: true, createdAt: true, updatedAt: true,
+  unreadNotifications: true, droppedNotifications: true, lastUnreadAt: true, listenerEnabled: true,
 } as const
 
 // Positive, finite, bounded number or null; anything else is rejected rather than coerced.
@@ -260,12 +261,31 @@ settingsRouter.put('/profile-image', requireMerchant, async (req: Request, res: 
 settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request, res: Response) => {
   try {
     const client = (req as unknown as { client: any }).client
-    const { deviceId, appVersion, androidVersion } = req.body || {}
+    const { deviceId, appVersion, androidVersion, unreadNotifications, droppedNotifications, listenerEnabled } = req.body || {}
     const cleanDeviceId = typeof deviceId === 'string' ? deviceId.trim().slice(0, 128) : ''
     if (!cleanDeviceId) {
       return res.status(400).json({ ok: false, error: 'Detector device identifier is required.' })
     }
+    // Older APK builds serialise the counters as strings. Accepting them is
+    // better than silently dropping a detector's heartbeat on the floor.
+    const count = (value: unknown): number | null => {
+      const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
+      return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : null
+    }
+    const flag = (value: unknown): boolean | undefined =>
+      typeof value === 'boolean' ? value : value === 'true' ? true : value === 'false' ? false : undefined
+    const unreadCount = count(unreadNotifications)
+    const droppedCount = count(droppedNotifications)
+    const listenerFlag = flag(listenerEnabled)
 
+    const existing = await db.detectorDevice.findUnique({
+      where: { clientId_deviceId: { clientId: client.id, deviceId: cleanDeviceId } },
+      select: { revokedAt: true },
+    })
+    if (existing?.revokedAt) {
+      // A revoked phone must not look alive again just because it kept running.
+      return res.status(403).json({ ok: false, error: 'This device has been revoked. Enroll it again to resume notifications.', code: 'DEVICE_REVOKED' })
+    }
     const device = await db.detectorDevice.upsert({
       where: { clientId_deviceId: { clientId: client.id, deviceId: cleanDeviceId } },
       create: {
@@ -280,6 +300,11 @@ settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request,
         androidVersion: typeof androidVersion === 'string' ? androidVersion.trim().slice(0, 64) || undefined : undefined,
         lastIp: getRequestIp(req),
         lastSeenAt: new Date(),
+        ...(listenerFlag !== undefined ? { listenerEnabled: listenerFlag } : {}),
+        ...(unreadCount !== null
+          ? { unreadNotifications: unreadCount, ...(unreadCount > 0 ? { lastUnreadAt: new Date() } : {}) }
+          : {}),
+        ...(droppedCount !== null ? { droppedNotifications: droppedCount } : {}),
       },
       select: { id: true, deviceId: true, lastSeenAt: true },
     })
@@ -409,8 +434,30 @@ settingsRouter.put('/', requireMerchant, async (req: Request, res: Response) => 
       return sendMerchantStepUpRequired(res)
     }
 
+    if (businessName !== undefined && businessName !== null) {
+      if (typeof businessName !== 'string') {
+        return res.status(400).json({ ok: false, error: 'Enter your business name.' })
+      }
+      const cleanName = businessName.trim()
+      if (!cleanName) {
+        return res.status(400).json({ ok: false, error: 'Enter your business name.' })
+      }
+      if (cleanName.length > 60) {
+        return res.status(400).json({ ok: false, error: 'Business name must be 60 characters or fewer.' })
+      }
+    }
+    // Booleans are accepted only as booleans: Boolean('false') is true, and a
+    // silent flip of auto-accept-overpaid moves money.
+    for (const [field, value] of [['autoAcceptOverpaid', autoAcceptOverpaid], ['underpaidToleranceEnabled', underpaidToleranceEnabled]] as const) {
+      if (value !== undefined && typeof value !== 'boolean') {
+        return res.status(400).json({ ok: false, error: `${field} must be true or false.` })
+      }
+    }
     const ttl = checkoutTtlMin !== undefined && checkoutTtlMin !== null && checkoutTtlMin !== '' ? boundedNumber(checkoutTtlMin, 60) : undefined
     if (ttl === null) return res.status(400).json({ ok: false, error: 'checkoutTtlMin must be a number between 1 and 60.' })
+    if (ttl !== undefined && Math.round(ttl) < 1) {
+      return res.status(400).json({ ok: false, error: 'checkoutTtlMin must be a number between 1 and 60.' })
+    }
     const overpaidLimit = overpaidMaxExcessEgp === undefined || overpaidMaxExcessEgp === null ? overpaidMaxExcessEgp : boundedNumber(overpaidMaxExcessEgp, 1_000_000)
     if (overpaidLimit === null && overpaidMaxExcessEgp !== null) return res.status(400).json({ ok: false, error: 'overpaidMaxExcessEgp must be a finite amount up to 1,000,000 EGP.' })
     const underpaidTolerance = underpaidToleranceEgp === undefined ? undefined : boundedNumber(underpaidToleranceEgp, 1000)

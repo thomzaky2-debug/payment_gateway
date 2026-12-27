@@ -36,7 +36,6 @@
     <string name="open_notification_access">إعداد الوصول إلى الإشعارات</string>
     <string name="privacy_title">مصمم لإشعارات الدفع فقط</string>
     <string name="privacy_summary">يعالج الكاشف إشعارات إنستاباي وإيصالات فودافون كاش المدعومة.</string>
-    <string name="vodafone_review_hint">تحقق من تحويل فودافون كاش في سجل المحفظة ثم أكّده من موقع نايل باي.</string>
     <string name="payment_method">طريقة الدفع</string>
     <string name="vodafone_cash">فودافون كاش</string>
     <string name="detection_needs_setup">يحتاج إلى إعداد</string>

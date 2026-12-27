@@ -97,6 +97,20 @@ class MerchantSession(context: Context) {
     }
 
     fun recordHeartbeat() = statePrefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
+    /** A payment notification the parser could not read: real money may be waiting. */
+    val listenerEnabled: Boolean get() = statePrefs.getBoolean("listener_enabled", true)
+    fun recordListenerEnabled(enabled: Boolean) = statePrefs.edit().putBoolean("listener_enabled", enabled).apply()
+
+    val unreadNotifications: Int get() = statePrefs.getInt("unread_notifications", 0)
+    val droppedNotifications: Int get() = statePrefs.getInt("dropped_notifications", 0)
+    fun recordUnreadNotification() = statePrefs.edit()
+        .putInt("unread_notifications", unreadNotifications + 1)
+        .putLong("last_unread_at", System.currentTimeMillis())
+        .apply()
+    fun recordDroppedNotifications(count: Int) {
+        if (count <= 0) return
+        statePrefs.edit().putInt("dropped_notifications", droppedNotifications + count).apply()
+    }
     fun recordDetection() = statePrefs.edit().putLong("last_detected_at", System.currentTimeMillis()).apply()
 
     fun signOut() {

@@ -32,6 +32,15 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
       secondsRemaining = merchantTtlSec
     }
 
+    // The hosted page must not reveal where to send money until the customer has
+    // confirmed the account they will pay from. Integrations that never open the
+    // page read deepLinkUrl from the create response, which is unchanged.
+    const payerConfirmed =
+      !tx.allowPaymentChoice &&
+      typeof tx.senderHandle === 'string' &&
+      tx.senderHandle.trim().length > 0 &&
+      tx.senderHandle !== 'pending@instapay'
+
     let basePeriodDays = 30
     let bonusDays = 0
     let periodDays = 30
@@ -101,13 +110,24 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
         requiresPaymentSelection: tx.allowPaymentChoice,
         canChoosePaymentMethod: currentStatus === 'PENDING' && tx.allowPaymentChoice && !tx.paymentMethodSelectedAt && Boolean(tx.client.vodafoneCashNumber),
         amountEgp: tx.amountEgp,
+        // Exact amount that will be collected, normalised to piasters.
+        amountChargedEgp: (tx.amountCents ?? Math.round(Number(tx.amountEgp) * 100)) / 100,
+        amountChargedCents: tx.amountCents ?? Math.round(Number(tx.amountEgp) * 100),
         currency: tx.currency,
         status: currentStatus,
-        deepLinkUrl: tx.allowPaymentChoice ? '' : tx.deepLinkUrl,
+        deepLinkUrl: payerConfirmed ? tx.deepLinkUrl : '',
+        requiresSenderHandle: !payerConfirmed,
         expiresAt: new Date(expiresAtMs).toISOString(),
         secondsRemaining,
         checkoutTtlMin: merchantTtlMin,
-        detectedRef: tx.detectedRef,
+        // The payer has no business seeing the merchant's bank reference once
+        // the transfer is matched; the merchant's own authenticated views keep it.
+        detectedRef: currentStatus === 'PENDING' ? tx.detectedRef : null,
+        // The customer screen reports what arrived against what was due; without
+        // these two fields it renders 0.00 received on an underpaid/overpaid
+        // checkout.
+        detectedAmountEgp: tx.detectedAmountEgp ?? null,
+        detectedAmountCents: tx.detectedAmountCents ?? null,
         detectedAt: tx.detectedAt?.toISOString() ?? null,
         purpose: tx.purpose,
         productCategory: tx.productCategory,

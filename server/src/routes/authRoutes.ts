@@ -361,11 +361,11 @@ authRouter.post('/login', credentialAttemptLimiter, async (req: Request, res: Re
     const client = await db.client.findUnique({ where: { email: cleanEmail } })
 
     if (!client) {
-      verifyPassword(password, '')
+      await verifyPassword(password, '')
       return res.status(401).json({ ok: false, error: 'Invalid email or password' })
     }
 
-    if (!verifyPassword(password, client.passwordHash)) {
+    if (!(await verifyPassword(password, client.passwordHash))) {
       return res.status(401).json({ ok: false, error: 'Invalid email or password' })
     }
 
@@ -543,7 +543,7 @@ authRouter.post('/step-up', requireMerchant, stepUpLimiter, async (req: Request,
   try {
     const client = (req as unknown as { client: Client }).client
     const { password } = req.body
-    if (typeof password !== 'string' || !password || Buffer.byteLength(password, 'utf8') > 128 || !verifyPassword(password, client.passwordHash)) {
+    if (typeof password !== 'string' || !password || Buffer.byteLength(password, 'utf8') > 128 || !(await verifyPassword(password, client.passwordHash))) {
       return res.status(401).json({ ok: false, error: 'Incorrect password.' })
     }
     const credential = getRequestAuthToken(req, MERCHANT_SESSION_COOKIE_NAME)
@@ -571,10 +571,10 @@ authRouter.post('/apk-login', credentialAttemptLimiter, async (req: Request, res
 
     if (!client) {
       // Burn the same hashing cost for unknown accounts so timing does not reveal them.
-      verifyPassword(password, '')
+      await verifyPassword(password, '')
       return res.status(401).json({ ok: false, error: 'Invalid credentials' })
     }
-    if (!verifyPassword(password, client.passwordHash)) {
+    if (!(await verifyPassword(password, client.passwordHash))) {
       return res.status(401).json({ ok: false, error: 'Invalid credentials' })
     }
 

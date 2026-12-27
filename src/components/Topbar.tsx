@@ -25,6 +25,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { notificationsApi } from '../services/api';
+import { BRAND } from '../theme/brand';
 
 interface TopbarProps {
   currentPage: Page;
@@ -257,8 +258,8 @@ export function Topbar({ currentPage, client, onLogout, onNavigate, onOpenMobile
         return {
           bg: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5',
           border: isDark ? 'rgba(16, 185, 129, 0.35)' : '#a7f3d0',
-          text: isDark ? '#34d399' : '#059669',
-          accent: '#10b981',
+          text: isDark ? BRAND.soft : '#059669',
+          accent: BRAND.green,
           icon: <CheckCircle2 size={12} />,
           label: isRtl ? 'ناجح' : 'Success',
         };
@@ -767,7 +768,7 @@ export function Topbar({ currentPage, client, onLogout, onNavigate, onOpenMobile
                               alignItems: 'center',
                               justifyContent: 'center',
                               margin: '0 auto 10px auto',
-                              color: '#10b981',
+                              color: BRAND.accent,
                             }}
                           >
                             <CheckCheck size={22} />
@@ -918,7 +919,7 @@ export function Topbar({ currentPage, client, onLogout, onNavigate, onOpenMobile
                                 <span
                                   style={{
                                     fontSize: '9.5px',
-                                    color: '#10b981',
+                                    color: BRAND.accent,
                                     fontWeight: 600,
                                     display: 'inline-flex',
                                     alignItems: 'center',

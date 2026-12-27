@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Clock, Globe, LogOut, Monitor, RefreshCw, Shield, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { dateLocale } from '../utils/dateLocale';
+import { formatRelativeTime as formatRelativeTimeLocalized, deviceLabel } from '../utils/relativeTime';
 import { settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import type { ConfirmAction } from '../App';
+import { BRAND } from '../theme/brand';
 
 interface SecurityPageProps {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -44,12 +47,7 @@ export function SecurityPage({ showToast, showConfirm }: SecurityPageProps) {
   }, []);
 
   const relativeTime = (value: string) => {
-    const seconds = Math.max(0, Math.floor((now - new Date(value).getTime()) / 1000));
-    if (!Number.isFinite(seconds)) return isRtl ? 'غير معروف' : 'Unknown';
-    if (seconds < 60) return isRtl ? 'الآن' : 'Active now';
-    if (seconds < 3600) return isRtl ? `منذ ${Math.floor(seconds / 60)} دقيقة` : `${Math.floor(seconds / 60)}m ago`;
-    if (seconds < 86400) return isRtl ? `منذ ${Math.floor(seconds / 3600)} ساعة` : `${Math.floor(seconds / 3600)}h ago`;
-    return isRtl ? `منذ ${Math.floor(seconds / 86400)} يوم` : `${Math.floor(seconds / 86400)}d ago`;
+    return formatRelativeTimeLocalized(value, isRtl, now);
   };
 
   const revokeOne = (id: string) => void settingsApi.revokeSession(id).then(async (result) => {
@@ -78,7 +76,7 @@ export function SecurityPage({ showToast, showConfirm }: SecurityPageProps) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg,#059669,#0d9488)', display: 'grid', placeItems: 'center' }}><ShieldCheck size={22} color="white" /></div><div><h2 style={{ color: textPrimary, margin: 0, fontSize: 22 }}>{isRtl ? 'الأمان والوصول' : 'Security & Access'}</h2><p style={{ color: textSecondary, margin: '3px 0 0', fontSize: 13 }}>{isRtl ? 'بيانات حية من جلسات حسابك وإعدادات الحماية الفعلية.' : 'Live account-session data and enforced platform protections.'}</p></div></div>
       <button type="button" onClick={() => void loadSessions(true)} disabled={refreshing} style={{ display: 'inline-flex', gap: 8, alignItems: 'center', padding: '10px 15px', borderRadius: 10, border: `1px solid ${borderColor}`, color: textPrimary, background: isDark ? '#162033' : '#fff', cursor: refreshing ? 'wait' : 'pointer', fontWeight: 700 }}><RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />{refreshing ? (isRtl ? 'جارٍ التحديث' : 'Refreshing') : (isRtl ? 'تحديث' : 'Refresh')}</button>
     </div>
-    <div style={{ ...card({ padding: 20, marginBottom: 20 }), display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>{controls.map((control) => <div key={control.title} style={{ padding: 14, background: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}`, borderRadius: 12 }}><div style={{ display: 'flex', gap: 9, alignItems: 'center', color: '#38bdf8' }}>{control.icon}<strong style={{ color: textPrimary, fontSize: 14 }}>{control.title}</strong></div><p style={{ color: '#10b981', fontWeight: 700, margin: '12px 0 4px', fontSize: 13 }}>{control.value}</p><p style={{ color: textSecondary, margin: 0, fontSize: 12, lineHeight: 1.45 }}>{control.detail}</p></div>)}</div>
+    <div style={{ ...card({ padding: 20, marginBottom: 20 }), display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>{controls.map((control) => <div key={control.title} style={{ padding: 14, background: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}`, borderRadius: 12 }}><div style={{ display: 'flex', gap: 9, alignItems: 'center', color: '#38bdf8' }}>{control.icon}<strong style={{ color: textPrimary, fontSize: 14 }}>{control.title}</strong></div><p style={{ color: BRAND.green, fontWeight: 700, margin: '12px 0 4px', fontSize: 13 }}>{control.value}</p><p style={{ color: textSecondary, margin: 0, fontSize: 12, lineHeight: 1.45 }}>{control.detail}</p></div>)}</div>
     <div style={card({ padding: 22 })}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}><div style={{ display: 'flex', gap: 11, alignItems: 'center' }}><div style={{ width: 40, height: 40, borderRadius: 11, background: 'linear-gradient(135deg,#dc2626,#ef4444)', display: 'grid', placeItems: 'center' }}><Globe size={19} color="white" /></div><div><h3 style={{ color: textPrimary, margin: 0, fontSize: 16 }}>{isRtl ? 'الأجهزة والمتصفحات المسجّلة' : 'Signed-in devices & browsers'}</h3><p style={{ color: textSecondary, margin: '2px 0 0', fontSize: 12 }}>{isRtl ? `${sessions.length} جلسة مسجلة` : `${sessions.length} signed-in session${sessions.length === 1 ? '' : 's'}`}</p></div></div></div>
       {loading ? <p style={{ color: textSecondary, margin: 0 }}>{isRtl ? 'جارٍ تحميل الجلسات...' : 'Loading sessions...'}</p> : sessions.length === 0 ? <p style={{ color: textSecondary, margin: 0 }}>{isRtl ? 'لا توجد جلسات متاحة.' : 'No signed-in sessions found.'}</p> : <div style={{ display: 'grid', gap: 10 }}>{sessions.map((session) => <div key={session.id} style={{ padding: '14px', background: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}`, borderRadius: 12, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -88,14 +86,14 @@ export function SecurityPage({ showToast, showConfirm }: SecurityPageProps) {
             </span>
             <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <strong style={{ color: textPrimary, fontSize: 14 }}>{session.device}</strong>
+                <strong style={{ color: textPrimary, fontSize: 14 }}>{deviceLabel(session.device, isRtl)}</strong>
                 {session.current && <span style={{ color: isDark ? '#6ee7b7' : '#047857', fontSize: 11, fontWeight: 700 }}>{isRtl ? 'الجلسة الحالية' : 'Current'}</span>}
               </div>
-              <p style={{ color: textSecondary, fontSize: 12, margin: '4px 0' }}>{session.browser}</p>
+              <p style={{ color: textSecondary, fontSize: 12, margin: '4px 0' }}>{deviceLabel(session.browser, isRtl)}</p>
               <p style={{ color: textSecondary, fontSize: 12, margin: 0, lineHeight: 1.7 }}>
                 <span dir="ltr">{session.ipAddress || (isRtl ? 'عنوان IP غير متاح' : 'IP unavailable')}</span>
                 {session.location && session.location !== 'Location unavailable' && <> · {session.location}</>}
-                {' · '}<span title={new Date(session.lastSeenAt).toLocaleString()}>{session.current ? (isRtl ? 'نشط الآن' : 'Active now') : relativeTime(session.lastSeenAt)}</span>
+                {' · '}<span title={new Date(session.lastSeenAt).toLocaleString(dateLocale(isRtl))}>{session.current ? (isRtl ? 'نشط الآن' : 'Active now') : relativeTime(session.lastSeenAt)}</span>
               </p>
             </div>
           </div>

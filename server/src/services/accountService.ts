@@ -66,7 +66,7 @@ export async function deleteMerchantAccount(
   }
 
   // 1. Verify merchant password
-  if (!password || !verifyPassword(password, client.passwordHash)) {
+  if (!password || !(await verifyPassword(password, client.passwordHash))) {
     return { ok: false, error: 'Invalid password', status: 401 }
   }
 

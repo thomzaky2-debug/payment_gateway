@@ -1,11 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { ConnectionBanner } from './components/ConnectionBanner';
+import { isConnectionFailure, isOffline, markOffline, setReconnectProbe, subscribeConnection } from './services/connectivity';
 import { authApi } from './services/api';
+import { useLanguage } from './context/LanguageContext';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { Toast } from './components/Toast';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useTheme } from './context/ThemeContext';
 import { LoginPage } from './pages/LoginPage';
+
+// The reconnect probe must exist before anything can fail, so it is registered
+// here rather than inside a component effect.
+setReconnectProbe(() => authApi.getSession());
 import { OverviewPage } from './pages/OverviewPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { ReviewPage } from './pages/ReviewPage';
@@ -93,10 +100,12 @@ export function buildHash(page: Page, subPath?: string): string {
 
 function App() {
   const { isDark } = useTheme();
+  const { isRtl } = useLanguage();
   const initialRoute = parseRouteFromHash();
   const [currentPage, setCurrentPage] = useState<Page>(() => initialRoute.page);
   const [currentSubPath, setCurrentSubPath] = useState<string | undefined>(() => initialRoute.subPath);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [connectionDown, setConnectionDown] = useState(isOffline());
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -104,23 +113,45 @@ function App() {
   const [currentClient, setCurrentClient] = useState<any>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
+  useEffect(() => subscribeConnection(setConnectionDown), []);
+
   useEffect(() => {
-    authApi
-      .getSession()
-      .then((res) => {
-        if (res?.authenticated && res?.client) {
-          setIsAuthenticated(true);
-          setCurrentClient(res.client);
-        } else {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const check = () => {
+      authApi
+        .getSession()
+        .then((res) => {
+          if (cancelled) return;
+          if (res?.authenticated && res?.client) {
+            setIsAuthenticated(true);
+            setCurrentClient(res.client);
+          } else {
+            setIsAuthenticated(false);
+          }
+          setIsCheckingAuth(false);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          // Server unreachable: keep the shell as it is and try again. Only a
+          // real refusal (401/403) means he has to sign in again.
+          if (isConnectionFailure(error)) {
+            markOffline();
+            setIsCheckingAuth(false);
+            retryTimer = setTimeout(check, 4000);
+            return;
+          }
           setIsAuthenticated(false);
-        }
-      })
-      .catch(() => {
-        setIsAuthenticated(false);
-      })
-      .finally(() => {
-        setIsCheckingAuth(false);
-      });
+          setIsCheckingAuth(false);
+        });
+    };
+
+    check();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   // Ensure valid URL hash on mount if none is set
@@ -345,14 +376,17 @@ function App() {
       style={{
         display: 'flex',
         height: '100dvh',
+        paddingTop: connectionDown ? '34px' : 0,
         minHeight: '100vh',
         width: '100%',
         backgroundColor: isDark ? '#090d16' : '#f1f5f9',
         color: isDark ? '#f8fafc' : '#1e293b',
         overflow: 'hidden',
-        transition: 'background-color 0.25s ease, color 0.25s ease',
+        transition: 'padding-top 160ms ease, background-color 0.25s ease, color 0.25s ease',
       }}
     >
+      <ConnectionBanner isRtl={isRtl} />
+
       <Sidebar
         currentPage={currentPage}
         currentSubPath={currentSubPath}

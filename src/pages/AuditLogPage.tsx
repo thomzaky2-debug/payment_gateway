@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { dateLocale } from '../utils/dateLocale';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import {
   FileText, Filter, Download, User, Key, Shield, CreditCard,
   Settings, RefreshCw, Search, X, Check, Copy, ExternalLink,
@@ -10,6 +12,7 @@ import {
 import { settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { BRAND } from '../theme/brand';
 
 export interface AuditLogPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -158,7 +161,8 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectItem, setInspectItem] = useState<UnifiedAuditItem | null>(null);
   const [copiedInspect, setCopiedInspect] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  // Rows read better than cards for a log; the grid toggle stays available.
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [replayingWebhookId, setReplayingWebhookId] = useState<string | null>(null);
   const [, setTick] = useState(0);
 
@@ -212,7 +216,9 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
             user: 'gateway dispatcher',
             ip: '10.0.0.1',
             timestamp: w.createdAt,
-            details: `${w.isSuccess ? 'Delivered' : 'Failed'} ${w.event} to ${w.url} (${w.statusCode || 'ERR'})`,
+            details: isRtl
+              ? `${w.isSuccess ? 'تم التسليم' : 'فشل التسليم'} ${w.event} إلى ${w.url} (${w.statusCode || 'ERR'})`
+              : `${w.isSuccess ? 'Delivered' : 'Failed'} ${w.event} to ${w.url} (${w.statusCode || 'ERR'})`,
             status: w.isSuccess ? 'success' : 'failed',
             httpCode: w.statusCode,
             eventId: w.eventId,
@@ -240,7 +246,9 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
             user: tx.senderHandle || 'customer@instapay',
             ip: '197.45.123.45',
             timestamp: tx.createdAt,
-            details: `Checkout ${tx.sessionId} (${tx.amountEgp} EGP) - Status: ${tx.status}${tx.detectedRef ? ` [Ref: ${tx.detectedRef}]` : ''}`,
+            details: isRtl
+              ? `جلسة ${tx.sessionId} (${formatMoney(tx.amountEgp, isRtl)}) — الحالة: ${tx.status}${tx.detectedRef ? ` [مرجع: ${tx.detectedRef}]` : ''}`
+              : `Checkout ${tx.sessionId} (${formatMoney(tx.amountEgp, isRtl)}) - Status: ${tx.status}${tx.detectedRef ? ` [Ref: ${tx.detectedRef}]` : ''}`,
             status: tx.status === 'PAID' ? 'success' : tx.status === 'EXPIRED' ? 'failed' : 'pending',
             sessionId: tx.sessionId,
             rawPayload: tx,
@@ -258,7 +266,9 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
             user: `Companion APK (${d.deviceId.slice(0, 10)})`,
             ip: d.lastIp || '41.33.55.77',
             timestamp: d.lastSeenAt,
-            details: `Active sync: App v${d.appVersion || '1.0.0'} on Android ${d.androidVersion || '14'}`,
+            details: isRtl
+              ? `مزامنة نشطة: التطبيق v${d.appVersion || '1.0.0'} على أندرويد ${d.androidVersion || '14'}`
+              : `Active sync: App v${d.appVersion || '1.0.0'} on Android ${d.androidVersion || '14'}`,
             status: 'success',
             rawPayload: d,
           });
@@ -356,6 +366,22 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
     });
   }, [logs, filter, statusFilter, timeFilter, searchQuery]);
 
+  // Three named sections instead of one stream: a merchant looks for a webhook
+  // delivery, a payment, or something that happened to their account.
+  const groupedLogs = useMemo(() => {
+    const buckets = [
+      { key: 'webhook', en: 'Webhook deliveries', ar: 'تسليمات الويب هوك', match: ['webhook'] },
+      { key: 'transaction', en: 'Transactions', ar: 'المعاملات', match: ['transaction'] },
+      { key: 'account', en: 'Account & device', ar: 'الحساب والجهاز', match: ['security', 'auth', 'settings', 'system'] },
+    ];
+    return buckets
+      .map((bucket) => ({
+        ...bucket,
+        items: filteredLogs.filter((log) => bucket.match.includes(log.category)),
+      }))
+      .filter((bucket) => bucket.items.length > 0);
+  }, [filteredLogs]);
+
   /* ──────────────── Export to CSV ──────────────── */
   const handleExport = () => {
     // Quote every cell and neutralize spreadsheet formula prefixes: payer handles
@@ -418,6 +444,31 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
     }
   };
 
+
+  // Category and status are labels, not codes: translate them in the Arabic UI.
+  // Event names (checkout.created, webhook.delivered) stay as they are.
+  const categoryLabel = (category: string) => {
+    if (!isRtl) return category;
+    return ({
+      transaction: 'معاملة',
+      webhook: 'ويب هوك',
+      security: 'أمان',
+      auth: 'مصادقة',
+      settings: 'إعدادات',
+      system: 'نظام',
+    } as Record<string, string>)[category] || category;
+  };
+
+  const statusLabel = (status: string) => {
+    if (!isRtl) return status;
+    return ({
+      success: 'ناجح',
+      failed: 'فاشل',
+      warning: 'تحذير',
+      pending: 'معلّق',
+    } as Record<string, string>)[status] || status;
+  };
+
   const getCategoryStyles = (category: string) => {
     switch (category) {
       case 'transaction':
@@ -429,7 +480,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
       case 'auth':
         return { bg: isDark ? 'rgba(245,158,11,0.15)' : '#fef3c7', text: isDark ? '#fbbf24' : '#b45309', border: '#f59e0b' };
       case 'settings':
-        return { bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', text: isDark ? '#34d399' : '#15803d', border: '#10b981' };
+        return { bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', text: isDark ? BRAND.soft : '#15803d', border: BRAND.green };
       case 'system':
       default:
         return { bg: isDark ? 'rgba(148,163,184,0.15)' : '#f1f5f9', text: isDark ? '#cbd5e1' : '#475569', border: '#94a3b8' };
@@ -439,7 +490,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
   const getStatusStyles = (status: string) => {
     switch (status) {
       case 'success':
-        return { bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', text: isDark ? '#34d399' : '#15803d', icon: CheckCircle };
+        return { bg: isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7', text: isDark ? BRAND.soft : '#15803d', icon: CheckCircle };
       case 'failed':
         return { bg: isDark ? 'rgba(239,68,68,0.15)' : '#fee2e2', text: isDark ? '#f87171' : '#dc2626', icon: AlertCircle };
       case 'warning':
@@ -503,7 +554,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
             <span>
               {isRtl ? 'آخر مزامنة: ' : 'Last Synced: '}
               <strong style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                {lastRefreshedAt.toLocaleTimeString(dateLocale(isRtl), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </strong>
               <span style={{ opacity: 0.8, [isRtl ? 'marginRight' : 'marginLeft']: '5px' }}>
                 ({formatRelativeTime(lastRefreshedAt.toISOString())})
@@ -561,98 +612,29 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
         </div>
       </div>
 
-      {/* ─── Hero Banner ─── */}
+      {/* ─── One-line status strip: the counts live in the section headers
+           and the filter chips, so the banner does not repeat them ─── */}
       <div style={{
-        ...card(),
-        background: isDark
-          ? 'linear-gradient(135deg, rgba(30,64,175,0.15), rgba(124,58,237,0.10))'
-          : 'linear-gradient(135deg, #1e40af, #7c3aed)',
-        border: isDark ? '1px solid rgba(124,58,237,0.3)' : 'none',
-        padding: '28px 32px',
-        marginBottom: '24px',
+        ...card({ padding: '12px 16px', marginBottom: '16px' }),
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        gap: '12px',
         flexWrap: 'wrap',
-        gap: '20px',
-        overflow: 'hidden',
-        position: 'relative',
       }}>
-        {/* Decorative bubbles */}
-        <div style={{ position: 'absolute', top: '-30px', right: isRtl ? 'auto' : '-30px', left: isRtl ? '-30px' : 'auto', width: '120px', height: '120px', borderRadius: '50%', background: 'rgba(255,255,255,0.06)' }} />
-        <div style={{ position: 'absolute', bottom: '-40px', right: isRtl ? 'auto' : '100px', left: isRtl ? '100px' : 'auto', width: '150px', height: '150px', borderRadius: '50%', background: 'rgba(255,255,255,0.04)' }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', position: 'relative', zIndex: 1 }}>
-          <div style={{
-            width: '64px', height: '64px', borderRadius: '18px',
-            background: isDark ? 'rgba(124,58,237,0.25)' : 'rgba(255,255,255,0.2)',
-            backdropFilter: 'blur(10px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            border: isDark ? '1px solid rgba(168,85,247,0.2)' : '1px solid rgba(255,255,255,0.25)',
-          }}>
-            <Shield size={32} color={isDark ? '#c084fc' : 'white'} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h3 style={{ fontSize: '20px', fontWeight: 800, margin: 0, color: isDark ? '#e0e7ff' : 'white' }}>
-                {isRtl ? 'المراقبة الأمنية المستمرة نشطة' : 'Security Monitoring & Audit Active'}
-              </h3>
-              <span style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: '20px',
-                backgroundColor: 'rgba(16,185,129,0.25)',
-                color: '#34d399',
-                border: '1px solid rgba(16,185,129,0.4)',
-              }}>
-                90-Day Retention
-              </span>
-            </div>
-            <p style={{ fontSize: '13px', color: isDark ? '#c7d2fe' : 'rgba(255,255,255,0.85)', margin: '6px 0 0 0', lineHeight: 1.5 }}>
-              {isRtl
-                ? 'يتم تشفير كافة الإشعارات وتسجيل الاستدعاءات وعمليات تدوير المفاتيح لضمان الامتثال التام.'
-                : 'All system transactions, HMAC webhook deliveries, and API rotations are cryptographically stamped.'}
-            </p>
-          </div>
-        </div>
-
-        {/* Quick Stats Grid with Timestamp KPI */}
-        <div style={{ display: 'flex', gap: '14px', position: 'relative', zIndex: 1, flexWrap: 'wrap' }}>
-          {[
-            { label: isRtl ? 'إجمالي الأحداث' : 'Total Events', value: logs.length, color: '#38bdf8' },
-            { label: isRtl ? 'تسليمات الويب هوك' : 'Webhooks', value: logs.filter(l => l.category === 'webhook').length, color: '#c084fc' },
-            { label: isRtl ? 'معاملات الدفع' : 'Transactions', value: logs.filter(l => l.category === 'transaction').length, color: '#34d399' },
-            {
-              label: isRtl ? 'آخر حدث تم رصده' : 'Latest Event',
-              value: logs.length > 0 ? formatRelativeTime(logs[0].timestamp) : '—',
-              subvalue: logs.length > 0 ? new Date(logs[0].timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined,
-              color: '#fbbf24',
-            },
-          ].map((s, i) => (
-            <div key={i} style={{
-              padding: '12px 18px',
-              backgroundColor: isDark ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.15)',
-              borderRadius: '12px',
-              backdropFilter: 'blur(10px)',
-              border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.2)',
-              textAlign: 'center',
-              minWidth: '95px',
-            }}>
-              <div style={{ fontSize: '11px', fontWeight: 600, color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.7)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                {s.label}
-              </div>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: s.color }}>
-                {s.value}
-              </div>
-              {s.subvalue && (
-                <div style={{ fontSize: '10px', color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.8)', marginTop: '2px', fontFamily: "'JetBrains Mono', monospace" }}>
-                  {s.subvalue}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        <ShieldCheck size={16} color={BRAND.green} />
+        <span style={{ fontSize: '12.5px', fontWeight: 700, color: textPrimary }}>
+          {isRtl ? 'المراقبة الأمنية مفعّلة' : 'Security monitoring active'}
+        </span>
+        <span style={{ fontSize: '11.5px', color: textSecondary }}>
+          {isRtl ? 'توقيع HMAC لكل تسليم، واحتفاظ بالسجلات 90 يوماً.' : 'Every delivery is HMAC-signed; logs are kept for 90 days.'}
+        </span>
+        <span style={{ marginInlineStart: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: textSecondary }}>
+          <Clock size={12} />
+          {isRtl ? 'آخر حدث:' : 'Latest event:'}
+          <strong style={{ color: textPrimary }}>
+            {logs.length > 0 ? formatRelativeTime(logs[0].timestamp) : '—'}
+          </strong>
+        </span>
       </div>
 
       {/* ─── Search & Filters Bar with Timestamp Range Filter ─── */}
@@ -866,22 +848,33 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
           </p>
         </div>
       ) : viewMode === 'grid' ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
-            gap: '14px',
-          }}
-        >
-          {filteredLogs.map((log) => {
+        <div>
+          {groupedLogs.map((group) => (
+            <div key={group.key} style={{ marginBottom: '18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <h3 style={{ fontSize: '13px', fontWeight: 700, color: textPrimary, margin: 0 }}>
+                  {isRtl ? group.ar : group.en}
+                </h3>
+                <span style={{ padding: '1px 7px', borderRadius: '6px', fontSize: '10.5px', fontWeight: 800, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', color: textSecondary }}>
+                  {group.items.length}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
+                  gap: '14px',
+                }}
+              >
+                {group.items.map((log) => {
             const Icon = categoryIcons[log.category] || FileText;
             const catStyles = getCategoryStyles(log.category);
             const statusStyles = getStatusStyles(log.status);
             const StatusIcon = statusStyles.icon;
 
             const dateObj = new Date(log.timestamp);
-            const formattedTime = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            const formattedDate = dateObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+            const formattedTime = dateObj.toLocaleTimeString(dateLocale(isRtl), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const formattedDate = dateObj.toLocaleDateString(dateLocale(isRtl), { month: 'short', day: 'numeric', year: 'numeric' });
 
             return (
               <div
@@ -910,7 +903,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                     left: 0,
                     right: 0,
                     height: '3px',
-                    backgroundColor: log.status === 'failed' ? '#ef4444' : log.status === 'warning' ? '#f59e0b' : '#10b981',
+                    backgroundColor: log.status === 'failed' ? '#ef4444' : log.status === 'warning' ? '#f59e0b' : BRAND.green,
                   }}
                 />
 
@@ -968,7 +961,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                           textTransform: 'capitalize',
                         }}
                       >
-                        {log.category}
+                        {categoryLabel(log.category)}
                       </span>
 
                       {log.httpCode && (
@@ -982,7 +975,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                             backgroundColor: log.httpCode >= 200 && log.httpCode < 300
                               ? (isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7')
                               : (isDark ? 'rgba(239,68,68,0.2)' : '#fee2e2'),
-                            color: log.httpCode >= 200 && log.httpCode < 300 ? '#10b981' : '#ef4444',
+                            color: log.httpCode >= 200 && log.httpCode < 300 ? BRAND.accent : '#ef4444',
                           }}
                         >
                           HTTP {log.httpCode}
@@ -1027,7 +1020,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                       }}
                     >
                       <StatusIcon size={11} />
-                      <span style={{ textTransform: 'capitalize' }}>{log.status}</span>
+                      <span>{statusLabel(log.status)}</span>
                     </span>
                   </div>
 
@@ -1115,19 +1108,32 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                 </div>
               </div>
             );
-          })}
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div style={{ ...card({ padding: 0 }), overflow: 'hidden' }}>
-          {filteredLogs.map((log, index) => {
+          {groupedLogs.map((group) => (
+            <div key={group.key}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '11px 18px', backgroundColor: isDark ? 'rgba(15, 23, 42, 0.5)' : '#f8fafc', borderBottom: `1px solid ${isDark ? 'rgba(51,65,85,0.4)' : '#e2e8f0'}` }}>
+                <h3 style={{ fontSize: '13px', fontWeight: 700, color: textPrimary, margin: 0 }}>
+                  {isRtl ? group.ar : group.en}
+                </h3>
+                <span style={{ padding: '1px 7px', borderRadius: '6px', fontSize: '10.5px', fontWeight: 800, backgroundColor: isDark ? '#1e293b' : '#ffffff', color: textSecondary }}>
+                  {group.items.length}
+                </span>
+              </div>
+              {group.items.map((log, index) => {
             const Icon = categoryIcons[log.category] || FileText;
             const catStyles = getCategoryStyles(log.category);
             const statusStyles = getStatusStyles(log.status);
             const StatusIcon = statusStyles.icon;
 
             const dateObj = new Date(log.timestamp);
-            const formattedTime = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            const formattedDate = dateObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+            const formattedTime = dateObj.toLocaleTimeString(dateLocale(isRtl), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const formattedDate = dateObj.toLocaleDateString(dateLocale(isRtl), { month: 'short', day: 'numeric', year: 'numeric' });
 
             return (
               <div
@@ -1138,7 +1144,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                   justifyContent: 'space-between',
                   gap: '14px',
                   padding: '14px 18px',
-                  borderBottom: index < filteredLogs.length - 1 ? `1px solid ${isDark ? 'rgba(51,65,85,0.3)' : '#f1f5f9'}` : 'none',
+                  borderBottom: index < group.items.length - 1 ? `1px solid ${isDark ? 'rgba(51,65,85,0.3)' : '#f1f5f9'}` : 'none',
                   flexWrap: 'wrap',
                   transition: 'background-color 0.2s',
                   backgroundColor: 'transparent',
@@ -1190,7 +1196,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                           textTransform: 'capitalize',
                         }}
                       >
-                        {log.category}
+                        {categoryLabel(log.category)}
                       </span>
 
                       {log.httpCode && (
@@ -1203,7 +1209,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                           backgroundColor: log.httpCode >= 200 && log.httpCode < 300
                             ? (isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7')
                             : (isDark ? 'rgba(239,68,68,0.2)' : '#fee2e2'),
-                          color: log.httpCode >= 200 && log.httpCode < 300 ? '#10b981' : '#ef4444',
+                          color: log.httpCode >= 200 && log.httpCode < 300 ? BRAND.accent : '#ef4444',
                         }}>
                           HTTP {log.httpCode}
                         </span>
@@ -1221,7 +1227,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                         color: statusStyles.text,
                       }}>
                         <StatusIcon size={11} />
-                        <span style={{ textTransform: 'capitalize' }}>{log.status}</span>
+                        <span>{statusLabel(log.status)}</span>
                       </span>
                     </div>
 
@@ -1308,7 +1314,9 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                 </div>
               </div>
             );
-          })}
+              })}
+            </div>
+          ))}
         </div>
       )}
 
@@ -1368,7 +1376,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
               <div style={{ padding: '10px 14px', borderRadius: '10px', backgroundColor: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}` }}>
                 <span style={{ fontSize: '11px', color: textMuted, display: 'block' }}>{isRtl ? 'التوقيت المحلي' : 'Local Timestamp'}</span>
                 <span style={{ fontSize: '12px', fontWeight: 700, color: textPrimary, fontFamily: "'JetBrains Mono', monospace" }}>
-                  {new Date(inspectItem.timestamp).toLocaleString()}
+                  {new Date(inspectItem.timestamp).toLocaleString(dateLocale(isRtl))}
                 </span>
               </div>
               <div style={{ padding: '10px 14px', borderRadius: '10px', backgroundColor: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}` }}>
@@ -1387,8 +1395,8 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
               </div>
               <div style={{ padding: '10px 14px', borderRadius: '10px', backgroundColor: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}` }}>
                 <span style={{ fontSize: '11px', color: textMuted, display: 'block' }}>{isRtl ? 'الحالة' : 'Status'}</span>
-                <span style={{ fontSize: '12px', fontWeight: 700, color: getStatusStyles(inspectItem.status).text, textTransform: 'capitalize' }}>
-                  {inspectItem.status} {inspectItem.httpCode ? `(HTTP ${inspectItem.httpCode})` : ''}
+                <span style={{ fontSize: '12px', fontWeight: 700, color: getStatusStyles(inspectItem.status).text }}>
+                  {statusLabel(inspectItem.status)} {inspectItem.httpCode ? `(HTTP ${inspectItem.httpCode})` : ''}
                 </span>
               </div>
               <div style={{ padding: '10px 14px', borderRadius: '10px', backgroundColor: isDark ? '#162033' : '#f8fafc', border: `1px solid ${borderColor}` }}>
@@ -1451,7 +1459,7 @@ export function AuditLogPage({ showToast }: AuditLogPageProps) {
                     cursor: 'pointer',
                     backgroundColor: isDark ? '#1e293b' : '#ffffff',
                     border: `1px solid ${borderColor}`,
-                    color: copiedInspect ? '#34d399' : textSecondary,
+                    color: copiedInspect ? BRAND.soft : textSecondary,
                   }}
                 >
                   {copiedInspect ? <Check size={12} /> : <Copy size={12} />}

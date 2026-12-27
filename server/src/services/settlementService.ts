@@ -45,6 +45,7 @@ export async function enqueueWebhookOutbox(txDb: any, transaction: any, client: 
       detectedAmountEgp: transaction.detectedAmountEgp,
       currency: transaction.currency,
       status: transaction.status,
+      statusChangedAt: (transaction.updatedAt ?? new Date()).toISOString(),
       detectedRef: transaction.detectedRef,
       detectedAt: transaction.detectedAt?.toISOString() ?? null,
       note: transaction.note,
@@ -53,12 +54,31 @@ export async function enqueueWebhookOutbox(txDb: any, transaction: any, client: 
       createdAt: transaction.createdAt.toISOString(),
     },
   }
+  // A newer status for the same checkout makes any older undelivered event for it
+  // obsolete: drop those from the queue before queueing this one, so a retry can
+  // never deliver an older fact after a newer one.
+  await txDb.webhookLog.updateMany({
+    where: {
+      clientId: client.id,
+      sessionId: transaction.sessionId,
+      isSuccess: false,
+      nextAttemptAt: { not: null },
+    },
+    data: {
+      nextAttemptAt: null,
+      outcomeKnown: true,
+      response: `Superseded by ${webhookEvent}`,
+    },
+  }).catch(() => null)
+
   await txDb.webhookLog.create({
     data: {
       clientId: client.id,
       url: client.webhookUrl,
       event: webhookEvent,
       eventId,
+      sessionId: transaction.sessionId,
+      statusChangedAt: transaction.updatedAt ?? new Date(),
       payload: JSON.stringify(payload),
       isSuccess: false,
       attempt: 0,

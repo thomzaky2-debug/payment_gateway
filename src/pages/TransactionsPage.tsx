@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { isOffline, subscribeConnection } from '../services/connectivity';
+import { formatAmount, formatMoney, currencyLabel } from '../utils/money';
 import { receiptCategory, receiptOrderNumber } from '../utils/receiptDetails';
 import {
   CreditCard,
@@ -25,6 +27,7 @@ import { useTheme } from '../context/ThemeContext';
 import { saveReceiptAsPdf } from '../utils/receiptPdf';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import { extractCheckoutItems } from './CheckoutPayPage';
+import { BRAND } from '../theme/brand';
 
 interface TransactionsPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -139,6 +142,16 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
   const [searchTerm, setSearchTerm] = useState('');
   const [methodFilter, setMethodFilter] = useState<'ALL' | 'INSTAPAY' | 'VODAFONE_CASH'>('ALL');
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
+
+  // Escape closes the open panel/modal.
+  useEffect(() => {
+    if (!selectedTx) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedTx(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedTx]);
   const [copiedSessionId, setCopiedSessionId] = useState(false);
 
   // Auto tick every 10s for real-time relative timestamps
@@ -200,13 +213,22 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
     fetchTransactions();
   }, [filter, methodFilter]);
 
+  // When the gateway comes back, pull fresh data without making him click.
+  useEffect(() => {
+    let wasOffline = isOffline();
+    return subscribeConnection((offline) => {
+      if (wasOffline && !offline) void fetchTransactions();
+      wasOffline = offline;
+    });
+  }, [filter, methodFilter]);
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchTransactions();
   };
 
   const handleExport = () => {
-    window.open(transactionsApi.getExportUrl(), '_blank');
+    window.open(transactionsApi.getExportUrl({ status: filter, method: methodFilter, search: searchTerm }), '_blank');
   };
 
   const getStatusBadgeStyle = (status: string) => {
@@ -215,7 +237,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
       case 'PAID':
         return {
           bg: isDark ? 'rgba(16, 185, 129, 0.15)' : '#d1fae5',
-          text: '#10b981',
+          text: BRAND.green,
           border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
         };
       case 'PENDING':
@@ -310,9 +332,6 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0, letterSpacing: '-0.3px' }}>
                 {isRtl ? 'سجل كافة المعاملات' : 'All Transactions'}
               </h2>
-              <p style={{ fontSize: '13px', color: textSecondary, margin: '2px 0 0 0' }}>
-                {isRtl ? 'متابعة وإدارة كافة عمليات الدفع وجلسات العملاء اللحظية' : 'Manage and monitor all payment checkouts in real time'}
-              </p>
             </div>
           </div>
         </div>
@@ -383,7 +402,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               alignItems: 'center',
               gap: '8px',
               padding: '10px 20px',
-              backgroundColor: '#10b981',
+              backgroundColor: BRAND.green,
               color: 'white',
               fontSize: '13.5px',
               fontWeight: 700,
@@ -496,8 +515,8 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               }}
             >
               {isRtl
-                ? 'مراقبة فورية لكافة جلسات الدفع وإشعارات إنستاباي الواردة من تطبيق الرفيق'
-                : 'Instant real-time tracking for InstaPay receipts matched via companion service'}
+                ? 'كل جلسة دفع مربوطة بإشعار إنستاباي اللي وصل من تطبيق الرفيق.'
+                : 'Each checkout is matched to its InstaPay receipt from the companion app.'}
             </p>
           </div>
         </div>
@@ -518,8 +537,8 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
             <div style={{ fontSize: '11px', color: isDark ? '#94a3b8' : 'rgba(255,255,255,0.8)', fontWeight: 600 }}>
               {isRtl ? 'إجمالي المقبوضات' : 'Verified Volume'}
             </div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: isDark ? '#34d399' : 'white', fontFamily: 'monospace' }}>
-              {confirmedVolume.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600 }}>EGP</span>
+            <div style={{ fontSize: '16px', fontWeight: 800, color: isDark ? BRAND.soft : 'white', fontFamily: 'monospace' }}>
+              {formatAmount(confirmedVolume)} <span style={{ fontSize: '12px', fontWeight: 600 }}>{currencyLabel(isRtl)}</span>
             </div>
           </div>
 
@@ -909,15 +928,15 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                         <td style={{ padding: '10px 10px' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                             <span
+                              dir="ltr"
                               style={{
                                 fontFamily: 'monospace',
                                 fontSize: '12px',
                                 fontWeight: 700,
                                 color: isDark ? '#38bdf8' : '#0f172a',
-                                maxWidth: '140px',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
+                                unicodeBidi: 'isolate',
                                 whiteSpace: 'nowrap',
+                                textAlign: 'start',
                                 display: 'inline-block',
                               }}
                               title={tx.sessionId}
@@ -950,7 +969,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
                         {/* Amount */}
                         <td style={{ padding: '10px 10px', fontSize: '13px', fontWeight: 800, color: isDark ? '#f8fafc' : '#0f172a', whiteSpace: 'nowrap' }}>
-                          {tx.amountEgp.toFixed(2)} EGP
+                          {formatMoney(tx.amountEgp, isRtl)}
                         </td>
 
                         {/* Sender */}
@@ -961,15 +980,15 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
                         {/* Sender */}
                         <td
+                          dir="ltr"
                           style={{
                             padding: '10px 10px',
                             fontSize: '12px',
                             color: isDark ? '#cbd5e1' : '#475569',
                             fontFamily: 'monospace',
-                            maxWidth: '135px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            unicodeBidi: 'isolate',
                             whiteSpace: 'nowrap',
+                            textAlign: 'start',
                           }}
                           title={tx.senderHandle || ''}
                         >
@@ -997,16 +1016,16 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
 
                         {/* Ref */}
                         <td
+                          dir="ltr"
                           style={{
                             padding: '10px 10px',
                             fontFamily: 'monospace',
                             fontSize: '11px',
-                            color: isDark ? '#10b981' : '#059669',
+                            color: isDark ? BRAND.accent : '#059669',
                             fontWeight: 600,
-                            maxWidth: '115px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            unicodeBidi: 'isolate',
                             whiteSpace: 'nowrap',
+                            textAlign: 'start',
                           }}
                           title={tx.detectedRef || ''}
                         >
@@ -1101,7 +1120,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                     backgroundColor: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID'
                       ? (isDark ? 'rgba(16, 185, 129, 0.2)' : '#d1fae5')
                       : (isDark ? 'rgba(245, 158, 11, 0.2)' : '#fef3c7'),
-                    color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : '#f59e0b',
+                    color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : '#f59e0b',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1161,7 +1180,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                   backgroundColor: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID'
                     ? (isDark ? 'rgba(16, 185, 129, 0.2)' : '#d1fae5')
                     : (isDark ? 'rgba(245, 158, 11, 0.2)' : '#fef3c7'),
-                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : '#f59e0b',
+                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : '#f59e0b',
                   border: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID'
                     ? (isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0')
                     : (isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a'),
@@ -1175,12 +1194,12 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                 style={{
                   fontSize: '30px',
                   fontWeight: 900,
-                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? '#10b981' : textPrimary,
+                  color: selectedTx.status === 'CONFIRMED' || selectedTx.status === 'PAID' ? BRAND.accent : textPrimary,
                   fontFamily: 'monospace',
                   letterSpacing: '-0.5px',
                 }}
               >
-                {selectedTx.amountEgp.toFixed(2)} <span style={{ fontSize: '17px', fontWeight: 700 }}>EGP</span>
+                {formatAmount(selectedTx.amountEgp)} <span style={{ fontSize: '17px', fontWeight: 700 }}>{currencyLabel(isRtl)}</span>
               </div>
 
               <p style={{ fontSize: '13px', color: textSecondary, margin: '6px 0 0 0', fontWeight: 500 }}>
@@ -1215,7 +1234,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                     title="Copy Session ID"
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: textSecondary, display: 'inline-flex', alignItems: 'center' }}
                   >
-                    {copiedSessionId ? <Check size={14} style={{ color: '#10b981' }} /> : <Copy size={14} />}
+                    {copiedSessionId ? <Check size={14} style={{ color: BRAND.accent }} /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
@@ -1223,7 +1242,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               {selectedTx.detectedRef && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0' }}>
                   <span style={{ color: textSecondary }}>{isRtl ? 'رقم العملية' : 'Transaction reference'}</span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#10b981' }}>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 800, color: BRAND.accent }}>
                     {selectedTx.detectedRef}
                   </span>
                 </div>
@@ -1262,7 +1281,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
               {selectedTx.detectedAt && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '8px', borderBottom: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0' }}>
                   <span style={{ color: textSecondary }}>{isRtl ? 'توقيت التأكيد:' : 'Verified Time:'}</span>
-                  <span style={{ color: '#10b981', fontWeight: 700 }}>{formatTxDate(selectedTx.detectedAt || undefined, isRtl)}</span>
+                  <span style={{ color: BRAND.accent, fontWeight: 700 }}>{formatTxDate(selectedTx.detectedAt || undefined, isRtl)}</span>
                 </div>
               )}
 
@@ -1392,7 +1411,7 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px', fontSize: '10.5px', color: textSecondary, flexWrap: 'wrap' }}>
                                   <span>
                                     {isRtl ? 'سعر القطعة:' : 'Unit price:'}{' '}
-                                    <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>{item.unitPrice.toFixed(2)} EGP</strong>
+                                    <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>{formatMoney(item.unitPrice, isRtl)}</strong>
                                   </span>
                                   {item.category && (
                                     <span
@@ -1431,11 +1450,11 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                                   style={{
                                     fontSize: '13px',
                                     fontWeight: 800,
-                                    color: '#10b981',
+                                    color: BRAND.accent,
                                     fontFamily: 'monospace',
                                   }}
                                 >
-                                  {itemTotal.toFixed(2)} EGP
+                                  {formatMoney(itemTotal, isRtl)}
                                 </span>
                               </div>
                             </div>
@@ -1459,8 +1478,8 @@ export function TransactionsPage({ showToast, subPath, onSubPathChange }: Transa
                       <span style={{ color: textSecondary, fontWeight: 600 }}>
                         {isRtl ? 'إجمالي المنتجات المطلوب تحويله:' : 'Order Total to Transfer:'}
                       </span>
-                      <span style={{ fontSize: '15px', fontWeight: 900, color: '#10b981', fontFamily: 'monospace' }}>
-                        {Number(selectedTx.amountEgp || 0).toFixed(2)} EGP
+                      <span style={{ fontSize: '15px', fontWeight: 900, color: BRAND.accent, fontFamily: 'monospace' }}>
+                        {formatMoney(Number(selectedTx.amountEgp || 0), isRtl)}
                       </span>
                     </div>
                   </div>

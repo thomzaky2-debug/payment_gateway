@@ -5,9 +5,11 @@ import {
   Signal, Cpu, Server, Zap, ArrowRight, ExternalLink,
   Copy, Check
 } from 'lucide-react';
+import { dateLocale } from '../utils/dateLocale';
 import { settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { BRAND } from '../theme/brand';
 
 interface DetectorPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -21,6 +23,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [showSetupSteps, setShowSetupSteps] = useState(false);
 
   const fetchDetectorData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -49,7 +52,13 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
   }, [fetchDetectorData]);
 
   const latestDevice = devices.length > 0 ? devices[0] : null;
+  const unreadCount = Number(latestDevice?.unreadNotifications || 0);
+  const droppedCount = Number(latestDevice?.droppedNotifications || 0);
+  const detectionWarning = unreadCount > 0 || droppedCount > 0;
   const isOnline = latestDevice && (Date.now() - new Date(latestDevice.lastSeenAt).getTime()) < 10 * 60 * 1000;
+  // The app keeps reporting while notification access is revoked, so "online"
+  // alone says nothing about whether payments can be detected.
+  const listenerDisabled = Boolean(latestDevice) && latestDevice.listenerEnabled === false;
   const timeSinceLastSeen = latestDevice
     ? Math.floor((Date.now() - new Date(latestDevice.lastSeenAt).getTime()) / 1000)
     : null;
@@ -181,7 +190,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
         background: isOnline
           ? (isDark
             ? 'linear-gradient(135deg, rgba(16,185,129,0.15), rgba(6,182,212,0.1))'
-            : 'linear-gradient(135deg, #10b981, #06b6d4)')
+            : `linear-gradient(135deg, ${BRAND.green}, #06b6d4)`)
           : (isDark
             ? 'linear-gradient(135deg, rgba(100,116,139,0.15), rgba(51,65,85,0.2))'
             : 'linear-gradient(135deg, #64748b, #475569)'),
@@ -231,7 +240,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
             border: isDark ? '1px solid rgba(255,255,255,0.1)' : 'none',
           }}>
             {isOnline
-              ? <Wifi size={30} color={isDark ? '#34d399' : 'white'} />
+              ? <Wifi size={30} color={isDark ? BRAND.soft : 'white'} />
               : <WifiOff size={30} color={isDark ? '#94a3b8' : 'rgba(255,255,255,0.8)'} />}
           </div>
           <div>
@@ -241,17 +250,19 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                 fontWeight: 800,
                 margin: 0,
                 color: isOnline
-                  ? (isDark ? '#34d399' : 'white')
+                  ? (isDark ? BRAND.soft : 'white')
                   : (isDark ? '#94a3b8' : 'white'),
               }}>
-                {isOnline
-                  ? (isRtl ? 'جهاز الكاشف متصل' : 'Detector Phone Connected')
-                  : (isRtl ? 'لم يتم اكتشاف نبضات' : 'No Active Heartbeat Detected')}
+                {isOnline && listenerDisabled
+                  ? (isRtl ? 'الكاشف شغال بس إذن الإشعارات مقفول' : 'Detector online, notification access is off')
+                  : isOnline
+                    ? (isRtl ? 'جهاز الكاشف متصل' : 'Detector Phone Connected')
+                    : (isRtl ? 'لم يتم اكتشاف نبضات' : 'No Active Heartbeat Detected')}
               </h3>
               {isOnline && (
                 <div style={{
                   width: '12px', height: '12px', borderRadius: '50%',
-                  backgroundColor: isDark ? '#34d399' : 'white',
+                  backgroundColor: isDark ? BRAND.soft : 'white',
                   animation: 'pulseGreen 2s ease-in-out infinite',
                   boxShadow: isDark
                     ? '0 0 10px rgba(52,211,153,0.5)'
@@ -267,10 +278,48 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
               margin: '6px 0 0 0',
               lineHeight: 1.5,
             }}>
+              {isOnline && listenerDisabled && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: '14px',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(239, 68, 68, 0.45)',
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    color: '#f87171',
+                    fontSize: '13px',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {isRtl
+                    ? 'التطبيق شغال وبيبعت نبضات، لكن إذن قراءة الإشعارات مش مفعّل على الموبايل، فمفيش دفعة هتتسجل. افتح NilePay Merchant على الهاتف وفعّل Notification access.'
+                    : 'The app is running and reporting, but notification access is not enabled on the phone, so no payment will be recorded. Open NilePay Merchant on the phone and enable notification access.'}
+                </div>
+              )}
+              {detectionWarning && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: '14px',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    color: '#b45309',
+                    fontSize: '13px',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {isRtl
+                    ? `الكاشف شاف ${unreadCount} إشعار دفع مش قادر يقراه${droppedCount > 0 ? `، وساب ${droppedCount} عملية من غير ما يبعتها` : ''}. راجع الإشعارات على الموبايل، لأن الدفع ممكن يكون وصل ومتسجلش.`
+                    : `The detector saw ${unreadCount} payment notification${unreadCount === 1 ? '' : 's'} it could not read${droppedCount > 0 ? `, and dropped ${droppedCount} detection${droppedCount === 1 ? '' : 's'} unsent` : ''}. Check the notifications on the phone: money may have arrived without being recorded.`}
+                </div>
+              )}
               {latestDevice ? (
                 <>
                   {isRtl ? 'آخر ظهور: ' : 'Last seen: '}
-                  <strong>{new Date(latestDevice.lastSeenAt).toLocaleTimeString()}</strong>
+                  <strong>{new Date(latestDevice.lastSeenAt).toLocaleTimeString(dateLocale(isRtl))}</strong>
                   {timeSinceLastSeen !== null && ` (${formatTimeSince(timeSinceLastSeen)})`}
                   {' • '}{latestDevice.deviceId}
                 </>
@@ -287,7 +336,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
         {latestDevice && (
           <div style={{ display: 'flex', gap: '12px', position: 'relative', zIndex: 1, flexWrap: 'wrap' }}>
             {[
-              { label: isRtl ? 'الحالة' : 'Status', value: isOnline ? (isRtl ? 'متصل' : 'Online') : (isRtl ? 'غير متصل' : 'Offline'), color: isOnline ? '#34d399' : '#f87171' },
+              { label: isRtl ? 'الحالة' : 'Status', value: isOnline ? (isRtl ? 'متصل' : 'Online') : (isRtl ? 'غير متصل' : 'Offline'), color: isOnline ? BRAND.soft : '#f87171' },
               { label: isRtl ? 'النبضة' : 'Heartbeat', value: timeSinceLastSeen !== null ? formatTimeSince(timeSinceLastSeen) : '—', color: accent },
             ].map((m, i) => (
               <div key={i} className="hero-glass-metric" style={{
@@ -328,6 +377,23 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                 <h3 style={{ fontSize: '17px', fontWeight: 700, color: textPrimary, margin: 0 }}>
                   {isRtl ? 'إعداد تطبيق NilePay Merchant' : 'NilePay Merchant Setup'}
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowSetupSteps((v) => !v)}
+                  style={{
+                    marginInlineStart: 'auto',
+                    padding: '5px 11px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
+                    color: textPrimary,
+                  }}
+                >
+                  {showSetupSteps ? (isRtl ? 'إخفاء الخطوات' : 'Hide steps') : (isRtl ? 'إظهار خطوات التثبيت' : 'Show setup steps')}
+                </button>
               </div>
               <p style={{ fontSize: '12.5px', color: textSecondary, margin: 0, lineHeight: 1.6 }}>
                 {isRtl
@@ -338,7 +404,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
           </div>
 
           {/* Steps */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
+          {showSetupSteps && (<div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
             {setupSteps.map((step, i) => (
               <div
                 key={i}
@@ -357,7 +423,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                     : `linear-gradient(135deg, ${['#eef2ff', '#f3e8ff', '#ecfdf5'][i]}, ${['#e0e7ff', '#ede9fe', '#d1fae5'][i]})`,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   flexShrink: 0,
-                  color: isDark ? accent : ['#6366f1', '#8b5cf6', '#10b981'][i],
+                  color: isDark ? accent : ['#6366f1', '#8b5cf6', BRAND.accent][i],
                 }}>
                   {step.icon}
                 </div>
@@ -371,7 +437,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                 </div>
               </div>
             ))}
-          </div>
+          </div>)}
 
           {/* Download Button */}
           <a
@@ -462,7 +528,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                         ? (isDark ? 'rgba(16,185,129,0.15)' : '#d1fae5')
                         : (isDark ? 'rgba(245,158,11,0.15)' : '#fef3c7'),
                       color: settings?.detectToken
-                        ? (isDark ? '#34d399' : '#059669')
+                        ? (isDark ? BRAND.soft : '#059669')
                         : (isDark ? '#fbbf24' : '#b45309'),
                       border: settings?.detectToken
                         ? (isDark ? '1px solid rgba(16,185,129,0.3)' : '1px solid #a7f3d0')
@@ -519,7 +585,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
             justifyContent: 'space-between',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Activity size={16} color={isOnline ? '#34d399' : '#f87171'} />
+              <Activity size={16} color={isOnline ? BRAND.soft : '#f87171'} />
               <span style={{ fontSize: '13px', fontWeight: 600, color: textPrimary }}>
                 {isRtl ? 'جودة الاتصال' : 'Connection Quality'}
               </span>
@@ -534,7 +600,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                     borderRadius: '2px',
                     backgroundColor: isOnline
                       ? (bar <= (timeSinceLastSeen !== null && timeSinceLastSeen < 60 ? 5 : timeSinceLastSeen !== null && timeSinceLastSeen < 300 ? 3 : 1)
-                        ? '#34d399'
+                        ? BRAND.soft
                         : (isDark ? '#334155' : '#e2e8f0'))
                       : (isDark ? '#334155' : '#e2e8f0'),
                     transition: 'background-color 0.3s ease',
@@ -544,7 +610,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
               <span style={{
                 fontSize: '11px',
                 fontWeight: 700,
-                color: isOnline ? '#34d399' : '#f87171',
+                color: isOnline ? BRAND.soft : '#f87171',
                 marginLeft: '6px',
                 marginRight: isRtl ? '6px' : '0',
               }}>

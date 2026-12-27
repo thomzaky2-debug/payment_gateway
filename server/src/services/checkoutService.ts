@@ -4,7 +4,6 @@ import { toEgpCents } from '../lib/money.js'
 import { parseInstaPayPaymentLink } from '../lib/instapayPaymentLink.js'
 import { normalizeHandle } from './matcherService.js'
 import { Prisma, type Client } from '@prisma/client'
-import { expirePendingTransactions } from './transactionExpiryService.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
 import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
 
@@ -38,6 +37,9 @@ export interface CheckoutResult {
   sessionId: string
   status: string
   amountEgp: number
+  /** Exact amount that will be collected, normalised to piasters. */
+  amountChargedEgp: number
+  amountChargedCents: number
   currency: string
   deepLinkUrl: string
   checkoutUrl: string
@@ -292,7 +294,8 @@ export async function createCheckoutSession(
           where: {
             clientId: freshClient.id,
             purpose: 'CHECKOUT',
-            OR: [{ status: 'PENDING', expiresAt: { gt: now } }, { status: 'PENDING_VERIFICATION' }],
+            status: 'PENDING',
+            expiresAt: { gt: now },
           },
         })
         const usedAndReserved = freshClient.txCount + activeReservations
@@ -317,6 +320,10 @@ export async function createCheckoutSession(
     productCategory: transaction.productCategory,
     items: (transaction.items as unknown as OrderItem[]) ?? null,
     amountEgp: transaction.amountEgp,
+    // The amount that will actually be collected, normalised to piasters.
+    // A caller that asks for 10.999 gets 11.00 here and sees it before paying.
+    amountChargedEgp: toEgpCents(transaction.amountEgp) / 100,
+    amountChargedCents: toEgpCents(transaction.amountEgp),
     currency: transaction.currency,
     deepLinkUrl: transaction.allowPaymentChoice ? '' : transaction.deepLinkUrl,
     checkoutUrl,
@@ -353,12 +360,16 @@ export async function getCheckoutSession(sessionId: string) {
 
   if (!tx) return null
 
-  // Persist expiry so dashboard counts and checkout state agree. Reload after
-  // the conditional update because a concurrent confirmation may have won.
+  // A public GET must not write. The scheduled expiry job owns the transition;
+  // here we only report it, so the payer sees an expired checkout immediately
+  // without this request changing a row.
   if (tx.status === 'PENDING' && tx.expiresAt.getTime() <= Date.now()) {
-    await expirePendingTransactions(tx.clientId, new Date(), tx.id)
-    const latest = await db.transaction.findUnique({ where: { sessionId } })
-    return latest ? { ...tx, ...latest } : null
+    // Re-read once, still without writing: a confirmation may have landed
+    // between the two reads, and reporting EXPIRED over a paid checkout would
+    // be worse than the extra query.
+    const latest = await db.transaction.findUnique({ where: { sessionId }, include: { client: true } })
+    const fresh = latest ?? tx
+    return { ...fresh, status: (fresh.status === 'PENDING' ? 'EXPIRED' : fresh.status) as typeof fresh.status }
   }
 
   return tx

@@ -150,10 +150,10 @@ mobileAuthRouter.post('/login', mobileLoginLimiter, adminLoginOnly, async (req: 
     const client = await db.client.findUnique({ where: { email: cleanEmail } })
     if (!client) {
       // Burn the same hashing cost for unknown accounts so timing does not reveal them.
-      verifyPassword(password, '')
+      await verifyPassword(password, '')
       return res.status(401).json({ ok: false, error: 'Invalid credentials' })
     }
-    if (!verifyPassword(password, client.passwordHash)) {
+    if (!(await verifyPassword(password, client.passwordHash))) {
       return res.status(401).json({ ok: false, error: 'Invalid credentials' })
     }
 

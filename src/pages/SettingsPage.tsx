@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { dateLocale } from '../utils/dateLocale';
+import { formatMoney } from '../utils/money';
 import {
   Save,
   CheckCircle2,
@@ -36,6 +38,7 @@ import { settingsApi, notificationsApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 import { useTheme } from '../context/ThemeContext';
+import { BRAND } from '../theme/brand';
 import './SettingsPage.css';
 
 import { settingsSections, parseSettingsSection, type SettingsSection } from '../config/settingsNavigation';
@@ -102,6 +105,9 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
 
   // Webhook Code language tab
   const [codeLang, setCodeLang] = useState<'nodejs' | 'python' | 'php'>('nodejs');
+  const [showRouterTip, setShowRouterTip] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [showCodeSample, setShowCodeSample] = useState(false);
 
   // Helper to extract IPA handle from InstaPay Share / Payment URLs
   const extractIpaFromUrl = (url: string): string | null => {
@@ -394,7 +400,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
         month: 'short',
         day: 'numeric',
       });
-      const timeStr = date.toLocaleTimeString([], {
+      const timeStr = date.toLocaleTimeString(dateLocale(isRtl), {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
@@ -463,7 +469,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
               <span>
                 {isRtl ? 'آخر مزامنة: ' : 'Last Synced: '}
                 <strong style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                  {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  {lastRefreshedAt.toLocaleTimeString(dateLocale(isRtl), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                 </strong>
                 <span style={{ opacity: 0.8, [isRtl ? 'marginRight' : 'marginLeft']: '5px' }}>
                   ({formatRelativeTime(lastRefreshedAt.toISOString())})
@@ -507,7 +513,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                 alignItems: 'center',
                 gap: '8px',
                 padding: '10px 22px',
-                backgroundColor: '#10b981',
+                backgroundColor: BRAND.green,
                 color: 'white',
                 fontSize: '13.5px',
                 fontWeight: 700,
@@ -664,7 +670,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         width: '24px',
                         height: '24px',
                         borderRadius: '50%',
-                        backgroundColor: '#10b981',
+                        backgroundColor: BRAND.green,
                         border: isDark ? '2px solid #0f172a' : '2px solid #ffffff',
                         display: 'flex',
                         alignItems: 'center',
@@ -698,7 +704,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                           padding: '3px 9px',
                           borderRadius: '999px',
                           backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#dcfce7',
-                          color: isDark ? '#34d399' : '#059669',
+                          color: isDark ? BRAND.soft : '#059669',
                           border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #86efac',
                         }}>
                           <ShieldCheck size={12} />
@@ -978,7 +984,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
                   <div style={{
                     width: '40px', height: '40px', borderRadius: '11px',
-                    background: 'linear-gradient(135deg, #059669, #10b981)',
+                    background: `linear-gradient(135deg, #059669, ${BRAND.green})`,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     boxShadow: '0 4px 12px rgba(5,150,105,0.3)',
                   }}>
@@ -988,9 +994,6 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     <h3 style={{ fontSize: '16px', fontWeight: 700, color: textPrimary, margin: 0 }}>
                       {isRtl ? 'رابط الدفع ومدة الجلسة' : 'Payment Link & Session Lifetime'}
                     </h3>
-                    <p style={{ fontSize: '12px', color: textSecondary, margin: '2px 0 0 0' }}>
-                      {isRtl ? 'رابط الدفع الثابت ومهلة انتهاء صلاحية الفاتورة' : 'Static payment share link and session timeout TTL'}
-                    </p>
                   </div>
                 </div>
 
@@ -1005,7 +1008,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         padding: '2px 8px',
                         borderRadius: '999px',
                         backgroundColor: vodafoneCashNumber.trim() ? 'rgba(16,185,129,0.15)' : 'rgba(100,116,139,0.15)',
-                        color: vodafoneCashNumber.trim() ? '#10b981' : textSecondary,
+                        color: vodafoneCashNumber.trim() ? BRAND.accent : textSecondary,
                       }}>
                         {vodafoneCashNumber.trim() ? (isRtl ? 'مُفعّل' : 'Enabled') : (isRtl ? 'غير مُفعّل' : 'Disabled')}
                       </span>
@@ -1055,7 +1058,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         padding: '2px 7px',
                         borderRadius: '6px',
                         backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#ecfdf5',
-                        color: isDark ? '#34d399' : '#059669',
+                        color: isDark ? BRAND.soft : '#059669',
                         border: isDark ? '1px solid rgba(16,185,129,0.25)' : '1px solid #a7f3d0',
                       }}>
                         ⚡ {isRtl ? 'يستخرج الـ IPA تلقائياً' : 'Auto-derives IPA'}
@@ -1088,7 +1091,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                             background: 'transparent',
                             border: 'none',
                             cursor: 'pointer',
-                            color: copiedKey === 'url' ? '#10b981' : textSecondary,
+                            color: copiedKey === 'url' ? BRAND.accent : textSecondary,
                             display: 'flex',
                             alignItems: 'center',
                             padding: '4px',
@@ -1101,8 +1104,8 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     </div>
                     <span style={{ fontSize: '11px', color: textSecondary, marginTop: '4px', display: 'block' }}>
                       {isRtl
-                        ? 'رابط إنستاباي المباشر (مثل: https://ipn.eg/S/username/instapay/TOKEN). يقوم تلقائياً بملء معرف الحساب (IPA) كـ username@instapay.'
-                        : 'InstaPay share link (e.g. https://ipn.eg/S/mohammedshabana77/instapay/fdef45). Automatically populates your Receiving IPA as mohammedshabana77@instapay.'}
+                        ? 'يملأ معرف الاستلام (IPA) تلقائياً من الرابط.'
+                        : 'Fills your Receiving IPA from the link automatically.'}
                     </span>
                   </div>
 
@@ -1170,9 +1173,6 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     <h3 style={{ fontSize: '16px', fontWeight: 700, color: textPrimary, margin: 0 }}>
                       {isRtl ? 'ملخص التوجيه وجلسة الدفع' : 'Routing & Session Summary'}
                     </h3>
-                    <p style={{ fontSize: '12px', color: textSecondary, margin: '2px 0 0 0' }}>
-                      {isRtl ? 'المعرف المستخرج وقواعد مطابقة الجلسات النشطة' : 'Derived receiving IPA and active session matching window'}
-                    </p>
                   </div>
                 </div>
 
@@ -1182,7 +1182,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       <span style={{ fontSize: '11px', fontWeight: 600, color: textSecondary, display: 'block' }}>
                         {isRtl ? 'عنوان الاستلام المستخرج (IPA)' : 'Derived Receiving IPA'}
                       </span>
-                      <code style={{ fontSize: '13.5px', fontWeight: 700, color: instapayHandle ? '#10b981' : textMuted, fontFamily: "'JetBrains Mono', monospace" }}>
+                      <code style={{ fontSize: '13.5px', fontWeight: 700, color: instapayHandle ? BRAND.accent : textMuted, fontFamily: "'JetBrains Mono', monospace" }}>
                         {instapayHandle || (isRtl ? 'غير مضبوط بعد' : 'Not configured yet')}
                       </code>
                     </div>
@@ -1195,7 +1195,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                           borderRadius: '8px',
                           border: `1px solid ${borderColor}`,
                           backgroundColor: isDark ? '#111827' : '#ffffff',
-                          color: copiedKey === 'checkout-handle' ? '#10b981' : textPrimary,
+                          color: copiedKey === 'checkout-handle' ? BRAND.accent : textPrimary,
                           fontSize: '11px',
                           fontWeight: 700,
                           cursor: 'pointer',
@@ -1236,14 +1236,14 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     display: 'flex',
                     alignItems: 'flex-start',
                     gap: '10px',
-                    borderLeft: isRtl ? 'none' : '3px solid #10b981',
-                    borderRight: isRtl ? '3px solid #10b981' : 'none',
+                    borderLeft: isRtl ? 'none' : `3px solid ${BRAND.green}`,
+                    borderRight: isRtl ? `3px solid ${BRAND.green}` : 'none',
                   }}>
-                    <Info size={16} color="#10b981" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <Info size={16} color={BRAND.green} style={{ flexShrink: 0, marginTop: '2px' }} />
                     <span style={{ fontSize: '11.5px', color: textSecondary, lineHeight: 1.55 }}>
                       {isRtl
-                        ? 'عند فتح العميل لصفحة الدفع، يتم توجيهه مباشرة إلى رابط إنستاباي الخاص بك مع مراقبة التحويلات الواردة خلال نافذة الجلسة المحددة.'
-                        : 'Buyers are directed to your verified InstaPay share link while the detector matches incoming transfers within the active TTL window.'}
+                        ? 'أي تحويل يطابقه الكاشف داخل النافذة دي بيتسجل مدفوع.'
+                        : 'Anything the detector matches inside this window is recorded as paid.'}
                     </span>
                   </div>
                 </div>
@@ -1281,14 +1281,30 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     padding: '4px 10px',
                     borderRadius: '999px',
                     backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5',
-                    color: '#10b981',
+                    color: BRAND.accent,
                     border: '1px solid rgba(16, 185, 129, 0.3)',
                   }}>
                     {isRtl ? 'اختر "رابط" من بطاقة الحساب' : 'Select "رابط" on Account Card'}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide((v) => !v)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
+                      color: textPrimary,
+                    }}
+                  >
+                    {showGuide ? (isRtl ? 'إخفاء الدليل' : 'Hide guide') : (isRtl ? 'إظهار الدليل' : 'Show guide')}
+                  </button>
                 </div>
 
-                <div style={{
+                {showGuide && (<div style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
                   gap: '22px',
@@ -1333,7 +1349,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         titleAr: 'اضغط على أيقونة "رابط" (المحددة بالأخضر في الصورة)',
                         descEn: 'Directly below your account name, you will see three buttons: "مشاركة QR", "رابط", and "الرصيد". Tap the middle button "رابط" (Link) to copy or share your official IPN payment link.',
                         descAr: 'أسفل اسم حسابك مباشرة ستجد 3 خيارات: (مشاركة QR - رابط - الرصيد). اضغط على الخيار الأوسط "رابط" لنسخ رابط الدفع الرسمي الخاص بحسابك.',
-                        color: '#10b981',
+                        color: BRAND.accent,
                       },
                       {
                         step: '03',
@@ -1383,7 +1399,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       </div>
                     ))}
                   </div>
-                </div>
+                </div>)}
               </div>
             </div>
           )}
@@ -1400,7 +1416,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <div style={{
                         width: '40px', height: '40px', borderRadius: '11px',
-                        background: 'linear-gradient(135deg, #059669, #10b981)',
+                        background: `linear-gradient(135deg, #059669, ${BRAND.green})`,
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         boxShadow: '0 4px 12px rgba(16,185,129,0.3)',
                       }}>
@@ -1426,7 +1442,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       />
                       <span style={{
                         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                        backgroundColor: autoAcceptOverpaid ? '#10b981' : isDark ? '#334155' : '#cbd5e1',
+                        backgroundColor: autoAcceptOverpaid ? BRAND.green : isDark ? '#334155' : '#cbd5e1',
                         borderRadius: '26px', transition: '0.2s',
                       }}>
                         <span style={{
@@ -1461,8 +1477,8 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       />
                       <span style={{ fontSize: '11px', color: textSecondary, marginTop: '6px', display: 'block' }}>
                         {isRtl
-                          ? `إذا تجاوزت الزيادة ${overpaidMaxExcessEgp || 0} EGP، فستُحال المعاملة إلى قائمة المراجعة اليدوية للموافقة عليها يدوياً.`
-                          : `Overpayments exceeding ${overpaidMaxExcessEgp || 0} EGP will be flagged in Manual Review for merchant verification.`}
+                          ? `إذا تجاوزت الزيادة ${formatMoney(overpaidMaxExcessEgp || 0, isRtl)}، فستُحال المعاملة إلى قائمة المراجعة اليدوية للموافقة عليها يدوياً.`
+                          : `Overpayments exceeding ${formatMoney(overpaidMaxExcessEgp || 0, isRtl)} will be flagged in Manual Review for merchant verification.`}
                       </span>
                     </div>
                   )}
@@ -1535,8 +1551,8 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       />
                       <span style={{ fontSize: '11px', color: textSecondary, marginTop: '6px', display: 'block' }}>
                         {isRtl
-                          ? `أي عجز أكبر من ${underpaidToleranceEgp || 0} EGP سيتم تحويله تلقائياً إلى قائمة المراجعة اليدوية.`
-                          : `Any shortage exceeding ${underpaidToleranceEgp || 0} EGP will be flagged in Manual Review queue.`}
+                          ? `أي عجز أكبر من ${formatMoney(underpaidToleranceEgp || 0, isRtl)} سيتم تحويله تلقائياً إلى قائمة المراجعة اليدوية.`
+                          : `Any shortage exceeding ${formatMoney(underpaidToleranceEgp || 0, isRtl)} will be flagged in Manual Review queue.`}
                       </span>
                     </div>
                   )}
@@ -1586,9 +1602,6 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       <h3 style={{ fontSize: '16px', fontWeight: 700, color: textPrimary, margin: 0 }}>
                         {isRtl ? 'رابط الويب هوك ومفتاح التوقيع' : 'Webhook Endpoint & Signing Secret'}
                       </h3>
-                      <p style={{ fontSize: '12px', color: textSecondary, margin: '2px 0 0 0' }}>
-                        {isRtl ? 'استقبال إشعارات الدفع الفورية المشفرة' : 'Receive instant cryptographically signed callbacks'}
-                      </p>
                     </div>
                   </div>
 
@@ -1668,7 +1681,7 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                               background: 'transparent',
                               border: 'none',
                               cursor: 'pointer',
-                              color: copiedKey === 'secret' ? '#10b981' : textSecondary,
+                              color: copiedKey === 'secret' ? BRAND.accent : textSecondary,
                               display: 'flex',
                               alignItems: 'center',
                               padding: '4px',
@@ -1697,12 +1710,16 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         color: textSecondary,
                       }}
                     >
-                      <strong style={{ color: isDark ? '#7dd3fc' : '#0369a1', display: 'block', marginBottom: '3px' }}>
-                        {isRtl ? '💡 ربط عدة أنظمة (الموجّه المركزي Central Event Router):' : '💡 Connecting Multiple Systems (Central Event Router):'}
-                      </strong>
-                      {isRtl
+                      <button
+                        type="button"
+                        onClick={() => setShowRouterTip((v) => !v)}
+                        style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: isDark ? '#7dd3fc' : '#0369a1', fontSize: '11.5px', fontWeight: 700, textAlign: 'start' }}
+                      >
+                        {isRtl ? '💡 عندك أكتر من نظام محتاج الإشعار؟' : '💡 Notifying more than one system?'}
+                      </button>
+                      {showRouterTip && (isRtl
                         ? 'لإشعار متجرك وخدمة رسائل واتساب/البريد ونظام المحاسبة معاً، استخدم رابط ويب هوك واحد على خادمك يتحقق من التوقيع ويحفظ تأكيد الطلب ذرياً ويرد بـ 200 OK فوراً، ثم يوزع الحدث داخلياً على بقية خدماتك.'
-                        : 'Need to notify your store DB, WhatsApp/Email receipts, and CRM/ERP? Point this single webhook URL to your backend router: verify HMAC once, commit the order atomically, return 200 OK immediately, and fan out internally.'}
+                        : 'Need to notify your store DB, WhatsApp/Email receipts, and CRM/ERP? Point this single webhook URL to your backend router: verify HMAC once, commit the order atomically, return 200 OK immediately, and fan out internally.')}
                     </div>
                   </div>
                 </div>
@@ -1722,15 +1739,12 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                       <h3 style={{ fontSize: '16px', fontWeight: 700, color: textPrimary, margin: 0 }}>
                         {isRtl ? 'أحداث الويب هوك النشطة' : 'Subscribed Gateway Events'}
                       </h3>
-                      <p style={{ fontSize: '12px', color: textSecondary, margin: '2px 0 0 0' }}>
-                        {isRtl ? 'الأحداث المرسلة تلقائياً إلى خادمك' : 'Events automatically dispatched to your endpoint'}
-                      </p>
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     {[
-                      { event: 'payment.confirmed', labelAr: 'تأكيد الدفع ومطابقة التحويل', labelEn: 'Payment successfully confirmed & matched', color: '#10b981' },
+                      { event: 'payment.confirmed', labelAr: 'تأكيد الدفع ومطابقة التحويل', labelEn: 'Payment successfully confirmed & matched', color: BRAND.accent },
                       { event: 'payment.overpaid', labelAr: 'استلام مبلغ زائد عن المطلوب', labelEn: 'Overpayment detected & credited', color: '#3b82f6' },
                       { event: 'payment.underpaid', labelAr: 'عجز في قيمة التحويل', labelEn: 'Underpaid transfer requiring action', color: '#ea580c' },
                       { event: 'payment.expired', labelAr: 'انتهاء صلاحية جلسة الدفع', labelEn: 'Checkout session expired (TTL timeout)', color: '#64748b' },
@@ -1760,9 +1774,9 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                           padding: '2px 6px',
                           borderRadius: '6px',
                           backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#dcfce7',
-                          color: '#10b981',
+                          color: BRAND.accent,
                         }}>
-                          Subscribed
+                          {isRtl ? 'مشترك' : 'Subscribed'}
                         </span>
                       </div>
                     ))}
@@ -1801,10 +1815,17 @@ export function SettingsPage({ showToast, subPath, onSubPathChange, onProfileIma
                         {l}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowCodeSample((v) => !v)}
+                      style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, cursor: 'pointer', backgroundColor: isDark ? '#1e293b' : '#f1f5f9', color: textSecondary, border: 'none' }}
+                    >
+                      {showCodeSample ? (isRtl ? 'إخفاء المثال' : 'Hide example') : (isRtl ? 'إظهار المثال' : 'Show example')}
+                    </button>
                   </div>
                 </div>
 
-                <pre style={{
+                {showCodeSample && (<pre style={{
                   margin: 0,
                   padding: '16px',
                   borderRadius: '12px',
@@ -1898,7 +1919,7 @@ function verify_webhook($rawPayload, $signatureHeader, $timestampHeader, $secret
     // 4. Constant-time string comparison
     return hash_equals($expected, $signature);
 }`}
-                </pre>
+                </pre>)}
               </div>
             </div>
           )}
@@ -1950,7 +1971,7 @@ function verify_webhook($rawPayload, $signatureHeader, $timestampHeader, $secret
                       <span>
                         {isRtl ? 'آخر تحديث: ' : 'Synced: '}
                         <strong style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                          {lastNotifRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                          {lastNotifRefreshedAt.toLocaleTimeString(dateLocale(isRtl), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                         </strong>
                         <span style={{ opacity: 0.8, [isRtl ? 'marginRight' : 'marginLeft']: '4px' }}>
                           ({formatRelativeTime(lastNotifRefreshedAt.toISOString())})
@@ -2089,7 +2110,7 @@ function verify_webhook($rawPayload, $signatureHeader, $timestampHeader, $secret
                   </div>
                 ) : filteredNotifications.length === 0 ? (
                   <div style={{ padding: '40px', textAlign: 'center', color: textMuted }}>
-                    <CheckCircle2 size={38} color="#10b981" style={{ margin: '0 auto 10px auto' }} />
+                    <CheckCircle2 size={38} color={BRAND.green} style={{ margin: '0 auto 10px auto' }} />
                     <p style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: textPrimary }}>
                       {isRtl ? 'صندوق الوارد نظيف تماماً!' : 'Inbox is all clear!'}
                     </p>
@@ -2261,7 +2282,7 @@ function verify_webhook($rawPayload, $signatureHeader, $timestampHeader, $secret
                               style={{
                                 fontSize: '10px',
                                 fontWeight: 600,
-                                color: '#10b981',
+                                color: BRAND.accent,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
@@ -2358,7 +2379,7 @@ function verify_webhook($rawPayload, $signatureHeader, $timestampHeader, $secret
                             {n.readAt ? (
                               <span style={{
                                 fontSize: '10px',
-                                color: '#10b981',
+                                color: BRAND.accent,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
