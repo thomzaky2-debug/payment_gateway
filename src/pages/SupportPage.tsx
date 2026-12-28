@@ -67,85 +67,95 @@ function SupportMethodDetails({
       : '1px solid #bfdbfe';
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', width: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', width: '100%', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+          <span
+            aria-hidden="true"
+            style={{
+              display: 'grid',
+              placeItems: 'center',
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+              borderRadius: 13,
+              color,
+              backgroundColor: bg,
+              border,
+            }}
+          >
+            {method === 'email' ? (
+              <Mail size={21} />
+            ) : method === 'facebook' ? (
+              <Facebook size={21} />
+            ) : (
+              <svg
+                width="23"
+                height="23"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 11.5a9 9 0 0 1-13.3 7.9L3 21l1.6-4.7A9 9 0 1 1 21 11.5Z" />
+                <path
+                  d="m8.3 6.8-1.1.6c-.5.3-.6 1.1-.3 1.9 1.2 3.4 3.4 5.6 6.8 6.8.8.3 1.6.2 1.9-.3l.6-1.1-2.6-1.5-.9.9a10 10 0 0 1-3.8-3.8l.9-.9-1.5-2.6Z"
+                  fill="currentColor"
+                  strokeWidth="0.6"
+                />
+              </svg>
+            )}
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: '15px', fontWeight: 700, color: isDark ? '#f8fafc' : '#0f172a', display: 'block' }}>
+              {label}
+            </strong>
+            <span style={{ fontSize: '12px', color: isDark ? '#94a3b8' : '#64748b', display: 'block', marginTop: '2px', lineHeight: 1.4 }}>
+              {subtitle}
+            </span>
+          </div>
+        </div>
+
         <span
           aria-hidden="true"
           style={{
-            display: 'grid',
-            placeItems: 'center',
-            width: 48,
-            height: 48,
+            width: 32,
+            height: 32,
+            borderRadius: 9,
+            backgroundColor: isDark ? '#162033' : '#f8fafc',
+            border: `1px solid ${isDark ? 'rgba(51, 65, 85, 0.5)' : '#e2e8f0'}`,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: isDark ? '#94a3b8' : '#64748b',
             flexShrink: 0,
-            borderRadius: 14,
-            color,
-            backgroundColor: bg,
-            border,
           }}
         >
-          {method === 'email' ? (
-            <Mail size={23} />
-          ) : method === 'facebook' ? (
-            <Facebook size={23} />
-          ) : (
-            <svg
-              width="25"
-              height="25"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 11.5a9 9 0 0 1-13.3 7.9L3 21l1.6-4.7A9 9 0 1 1 21 11.5Z" />
-              <path
-                d="m8.3 6.8-1.1.6c-.5.3-.6 1.1-.3 1.9 1.2 3.4 3.4 5.6 6.8 6.8.8.3 1.6.2 1.9-.3l.6-1.1-2.6-1.5-.9.9a10 10 0 0 1-3.8-3.8l.9-.9-1.5-2.6Z"
-                fill="currentColor"
-                strokeWidth="0.6"
-              />
-            </svg>
-          )}
+          <ExternalLink size={14} />
         </span>
-        <div style={{ minWidth: 0 }}>
-          <strong style={{ fontSize: '15px', fontWeight: 700, color: isDark ? '#f8fafc' : '#0f172a', display: 'block' }}>
-            {label}
-          </strong>
-          <span style={{ fontSize: '12px', color: isDark ? '#94a3b8' : '#64748b', display: 'block', marginTop: '2px' }}>
-            {subtitle}
-          </span>
-          <div
-            dir={method === 'whatsapp' || method === 'email' ? 'ltr' : undefined}
-            style={{
-              marginTop: 6,
-              color,
-              fontSize: 13.5,
-              fontWeight: 700,
-              fontFamily: method === 'whatsapp' || method === 'email' ? "'JetBrains Mono', monospace" : undefined,
-            }}
-          >
-            {value}
-          </div>
-        </div>
       </div>
 
-      <span
-        aria-hidden="true"
+      <div
+        dir={method === 'whatsapp' || method === 'email' ? 'ltr' : undefined}
         style={{
-          width: 34,
-          height: 34,
+          color,
+          fontSize: 'clamp(11.5px, 1.25vw, 13px)',
+          fontWeight: 700,
+          fontFamily: method === 'whatsapp' || method === 'email' ? "'JetBrains Mono', monospace" : undefined,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          padding: '8px 12px',
           borderRadius: 10,
-          backgroundColor: isDark ? '#162033' : '#f8fafc',
-          border: `1px solid ${isDark ? 'rgba(51, 65, 85, 0.5)' : '#e2e8f0'}`,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: isDark ? '#94a3b8' : '#64748b',
-          flexShrink: 0,
+          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.6)' : '#f8fafc',
+          border,
         }}
+        title={value}
       >
-        <ExternalLink size={15} />
-      </span>
+        {value}
+      </div>
     </div>
   );
 }
@@ -368,7 +378,7 @@ export function SupportPage({ inApp = false }: { inApp?: boolean }) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
             gap: 16,
           }}
         >

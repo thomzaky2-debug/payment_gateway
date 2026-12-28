@@ -280,11 +280,10 @@ export function BillingPage({ showToast }: BillingPageProps) {
       }
 
       const res = await subscriptionApi.checkout(planName);
-      const targetUrl =
-        res?.checkoutUrl ||
-        res?.checkout?.checkoutUrl ||
-        (res?.sessionId ? `http://checkout.localhost:3000/pay/${res.sessionId}` : null) ||
-        (res?.checkout?.sessionId ? `http://checkout.localhost:3000/pay/${res.checkout.sessionId}` : null);
+      const sessionId = res?.sessionId || res?.checkout?.sessionId;
+      const targetUrl = sessionId
+        ? `${window.location.origin}/pay/${sessionId}`
+        : (res?.checkoutUrl || res?.checkout?.checkoutUrl || null);
 
       if (targetUrl) {
         window.location.href = targetUrl;
@@ -311,11 +310,10 @@ export function BillingPage({ showToast }: BillingPageProps) {
     try {
       const res = await bundlesApi.purchase(bundleName);
       if (res?.ok) {
-        const targetUrl =
-          res?.checkoutUrl ||
-          res?.checkout?.checkoutUrl ||
-          (res?.sessionId ? `http://checkout.localhost:3000/pay/${res.sessionId}` : null) ||
-          (res?.checkout?.sessionId ? `http://checkout.localhost:3000/pay/${res.checkout.sessionId}` : null);
+        const sessionId = res?.sessionId || res?.checkout?.sessionId;
+        const targetUrl = sessionId
+          ? `${window.location.origin}/pay/${sessionId}`
+          : (res?.checkoutUrl || res?.checkout?.checkoutUrl || null);
 
         if (targetUrl) {
           window.location.href = targetUrl;
@@ -649,8 +647,8 @@ export function BillingPage({ showToast }: BillingPageProps) {
         </h3>
         <p style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b', margin: '4px 0 0 0' }}>
           {isRtl
-            ? 'كل الباقات تشمل كاشف إنستاباي الفوري وويب هوك موقّع HMAC-SHA256. الفرق في عدد المعاملات ومدة الصلاحية.'
-            : 'Every plan includes the real-time InstaPay detector and signed HMAC-SHA256 webhooks. Plans differ in transaction volume and validity.'}
+            ? 'كل الباقات تشمل كاشف إنستاباي وفودافون كاش الفوري وويب هوك موقّع HMAC-SHA256. الفرق في عدد المعاملات ومدة الصلاحية.'
+            : 'Every plan includes real-time InstaPay & Vodafone Cash detection and signed HMAC-SHA256 webhooks. Plans differ in transaction volume and validity.'}
         </p>
       </div>
 
@@ -951,12 +949,40 @@ export function BillingPage({ showToast }: BillingPageProps) {
 
                   {isEnterprise ? (
                     <div style={{ marginBottom: '16px' }}>
-                      <div style={{ fontSize: '24px', fontWeight: 800, color: '#f59e0b', lineHeight: 1.2 }}>
-                        {isRtl ? 'حجم وتسعير مخصص' : 'Custom Scale'}
-                      </div>
-                      <div style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b', marginTop: '2px' }}>
-                        {isRtl ? 'تواصل مع خدمة العملاء للتخصيص' : 'Contact Customer Service'}
-                      </div>
+                      {Number(displayedPrice) > 0 ? (
+                        <>
+                          {hasActiveOffer && (
+                            <div style={{ fontSize: '13px', color: isDark ? '#64748b' : '#94a3b8', textDecoration: 'line-through', marginBottom: '1px' }}>
+                              {formatMoney(plan.priceEgp, isRtl)}
+                            </div>
+                          )}
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '32px', fontWeight: 800, color: hasActiveOffer ? '#ec4899' : '#f59e0b' }}>
+                              {displayedPrice}
+                            </span>
+                            <span style={{ fontSize: '14px', color: isDark ? '#94a3b8' : '#64748b' }}>
+                              {`${currencyLabel(isRtl)} / ${plan.periodDays || 30} ${isRtl ? 'يوم' : 'days'}`}
+                            </span>
+                          </div>
+                          {hasActiveOffer && (
+                            <div style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '10.5px', marginTop: '4px' }}>
+                              {isRtl ? 'ينتهي العرض في' : 'Offer ends'} {new Date(plan.offerEndsAt).toLocaleString(dateLocale(isRtl))}
+                            </div>
+                          )}
+                          <div style={{ fontSize: '12px', color: isDark ? '#94a3b8' : '#64748b', marginTop: '4px' }}>
+                            {isRtl ? 'حجم مخصص · تواصل مع خدمة العملاء' : 'Custom Scale · Contact Customer Service'}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div style={{ fontSize: '24px', fontWeight: 800, color: '#f59e0b', lineHeight: 1.2 }}>
+                            {isRtl ? 'حجم وتسعير مخصص' : 'Custom Scale'}
+                          </div>
+                          <div style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b', marginTop: '2px' }}>
+                            {isRtl ? 'تواصل مع خدمة العملاء للتخصيص' : 'Contact Customer Service'}
+                          </div>
+                        </>
+                      )}
                     </div>
                   ) : (
                     <div style={{ marginBottom: activeTrialDaysRemaining > 0 && !isTrial ? '8px' : '16px' }}>
@@ -1137,7 +1163,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     </>
                   ) : (
                     <>
-                      <Zap size={15} /> {isRtl ? 'ترقية الآن عبر إنستاباي' : 'Upgrade via InstaPay'}
+                      <Zap size={15} /> {isRtl ? 'ترقية' : 'Upgrade'}
                     </>
                   )}
                 </button>
@@ -1459,7 +1485,7 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     ) : (
                       <>
                         <ShoppingCart size={15} />
-                        {isRtl ? `شراء عبر إنستاباي — ${bundle.priceEgp} ج.م` : `Buy via InstaPay — ${formatMoney(bundle.priceEgp, isRtl)}`}
+                        {isRtl ? `شراء — ${bundle.priceEgp} ج.م` : `Buy — ${formatMoney(bundle.priceEgp, isRtl)}`}
                       </>
                     )}
                   </button>
@@ -1963,10 +1989,9 @@ export function BillingPage({ showToast }: BillingPageProps) {
               <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
                 <a
                   href={
-                    checkoutModal.checkoutUrl ||
-                    (window.location.hostname === 'localhost'
-                      ? `http://checkout.localhost:3000/pay/${checkoutModal.sessionId}`
-                      : `${window.location.protocol}//checkout.${window.location.host.replace(/^app\./, '')}/pay/${checkoutModal.sessionId}`)
+                    checkoutModal.sessionId
+                      ? `${window.location.origin}/pay/${checkoutModal.sessionId}`
+                      : checkoutModal.checkoutUrl
                   }
                   target="_blank"
                   rel="noreferrer"
@@ -2000,10 +2025,9 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   type="button"
                   onClick={() =>
                     copySubdomainUrl(
-                      checkoutModal.checkoutUrl ||
-                        (window.location.hostname === 'localhost'
-                          ? `http://checkout.localhost:3000/pay/${checkoutModal.sessionId}`
-                          : `${window.location.protocol}//checkout.${window.location.host.replace(/^app\./, '')}/pay/${checkoutModal.sessionId}`)
+                      checkoutModal.sessionId
+                        ? `${window.location.origin}/pay/${checkoutModal.sessionId}`
+                        : checkoutModal.checkoutUrl
                     )
                   }
                   title={isRtl ? 'نسخ رابط الدفع الفرعي' : 'Copy Subdomain Checkout Link'}
@@ -2028,10 +2052,9 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   fontFamily: 'monospace',
                 }}
               >
-                {checkoutModal.checkoutUrl ||
-                  (window.location.hostname === 'localhost'
-                    ? `http://checkout.localhost:3000/pay/${checkoutModal.sessionId}`
-                    : `${window.location.protocol}//checkout.${window.location.host.replace(/^app\./, '')}/pay/${checkoutModal.sessionId}`)}
+                {checkoutModal.sessionId
+                  ? `${window.location.origin}/pay/${checkoutModal.sessionId}`
+                  : checkoutModal.checkoutUrl}
               </span>
             </div>
 

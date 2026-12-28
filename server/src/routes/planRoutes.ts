@@ -7,6 +7,7 @@ import { createRateLimiterWithKey } from '../lib/rateLimiter.js'
 import { sendApplicationEmail } from '../lib/emailDelivery.js'
 import { getBillingHistory, hasUsedTrial } from '../services/billingHistoryService.js'
 import { defaultSiteSettings, escapeHtml, getPublicSiteSettings } from '../services/publicSiteSettings.js'
+import { getPlatformVodafoneCash, resolveCheckoutUrl } from '../lib/platformPayment.js'
 
 export const planRouter = Router()
 export const planCatalogRouter = Router()
@@ -238,12 +239,15 @@ planRouter.post('/checkout', requireMerchant, async (req: Request, res: Response
     const platformPaymentUrl =
       process.env.PLATFORM_INSTAPAY_PAYMENT_URL ||
       `https://ipn.eg/S/platform/instapay/SUBSCRIPTION`
+    const platformVodafone = await getPlatformVodafoneCash()
 
     const pricedPlan = publicPlanWithOffer(plan)
     const checkoutPriceEgp = pricedPlan.effectivePriceEgp
     const amountCents = toEgpCents(checkoutPriceEgp)
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000) // 30 minutes TTL
-    const effectiveSender = String(initialSender || client.instapayHandle || 'pending@instapay').trim()
+    const explicitSender = typeof initialSender === 'string' && initialSender.trim() ? initialSender.trim() : null
+    const effectiveSender = explicitSender || 'pending@instapay'
+    const allowPaymentChoice = !explicitSender && Boolean(platformVodafone.number)
 
     const transaction = await db.transaction.create({
       data: {
@@ -256,6 +260,7 @@ planRouter.post('/checkout', requireMerchant, async (req: Request, res: Response
         status: 'PENDING',
         purpose: 'SUBSCRIPTION',
         subscriptionPlanName: plan.name,
+        allowPaymentChoice,
         note: pricedPlan.hasActiveOffer
           ? `Subscription payment for ${plan.name} plan (${pricedPlan.offerLabel || 'promotional offer'})`
           : `Subscription payment for ${plan.name} plan`,
@@ -285,11 +290,7 @@ planRouter.post('/checkout', requireMerchant, async (req: Request, res: Response
     const startDate = new Date()
     const endDate = new Date(startDate.getTime() + totalPeriodDays * 24 * 60 * 60 * 1000)
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000'
-    const checkoutSubdomainBase =
-      process.env.CHECKOUT_SUBDOMAIN_URL ||
-      clientUrl.replace('://', '://checkout.')
-    const checkoutUrl = `${checkoutSubdomainBase}/pay/${transaction.sessionId}`
+    const checkoutUrl = resolveCheckoutUrl(transaction.sessionId)
 
     return res.json({
       ok: true,

@@ -1711,7 +1711,9 @@ export function CheckoutPayPage() {
                     <>
                       <div style={{ background: bgSubCard, border: `1px solid ${borderCard}`, borderRadius: '14px', padding: '18px', display: 'grid', gap: '14px' }}>
                         <span style={{ fontSize: '13px', color: textSecondary, fontWeight: 600 }}>
-                          {isRtl ? 'حوّل المبلغ المحدد إلى محفظة المتجر' : 'Send the exact amount to the merchant wallet'}
+                          {checkout.purpose === 'SUBSCRIPTION'
+                            ? (isRtl ? 'حوّل المبلغ المحدد إلى محفظة المنصة' : 'Send the exact amount to the platform wallet')
+                            : (isRtl ? 'حوّل المبلغ المحدد إلى محفظة المتجر' : 'Send the exact amount to the merchant wallet')}
                         </span>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
                           <div style={{ padding: '12px 14px', borderRadius: '10px', background: bgCard, border: `1px solid ${borderCard}` }}>
@@ -1724,7 +1726,9 @@ export function CheckoutPayPage() {
                           </div>
                           <div style={{ padding: '12px 14px', borderRadius: '10px', background: bgCard, border: `1px solid ${borderCard}` }}>
                             <div style={{ fontSize: '11px', color: textSecondary, textTransform: 'uppercase', fontWeight: 700 }}>
-                              {isRtl ? 'محفظة المتجر' : 'Merchant Wallet'}
+                              {checkout.purpose === 'SUBSCRIPTION'
+                                ? (isRtl ? 'محفظة المنصة' : 'Platform Wallet')
+                                : (isRtl ? 'محفظة المتجر' : 'Merchant Wallet')}
                             </div>
                             <div dir="ltr" style={{ fontSize: '18px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginTop: '4px' }}>
                               {checkout.recipientHandle}

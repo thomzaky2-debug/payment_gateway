@@ -3,6 +3,7 @@ import { db } from '../db.js'
 import { toEgpCents } from '../lib/money.js'
 import { requireMerchant } from '../middleware/requireMerchant.js'
 import { sendInternalError } from '../lib/safeError.js'
+import { getPlatformVodafoneCash, resolveCheckoutUrl } from '../lib/platformPayment.js'
 
 export const bundleRouter = Router()
 
@@ -55,10 +56,13 @@ bundleRouter.post('/purchase', requireMerchant, async (req: Request, res: Respon
     const platformPaymentUrl =
       process.env.PLATFORM_INSTAPAY_PAYMENT_URL ||
       `https://ipn.eg/S/platform/instapay/BUNDLE`
+    const platformVodafone = await getPlatformVodafoneCash()
 
     const amountCents = toEgpCents(bundle.priceEgp)
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000) // 30 minutes TTL
-    const effectiveSender = String(initialSender || client.instapayHandle || 'pending@instapay').trim()
+    const explicitSender = typeof initialSender === 'string' && initialSender.trim() ? initialSender.trim() : null
+    const effectiveSender = explicitSender || 'pending@instapay'
+    const allowPaymentChoice = !explicitSender && Boolean(platformVodafone.number)
 
     const transaction = await db.transaction.create({
       data: {
@@ -71,6 +75,7 @@ bundleRouter.post('/purchase', requireMerchant, async (req: Request, res: Respon
         status: 'PENDING',
         purpose: 'SUBSCRIPTION',
         subscriptionPlanName: `BUNDLE:${bundle.name}`,
+        allowPaymentChoice,
         note: `Top-up bundle purchase: ${bundle.displayName} (+${bundle.extraTx} transactions)`,
         deepLinkUrl: platformPaymentUrl,
         deepLinkToken: 'platform_bundle',
@@ -90,11 +95,7 @@ bundleRouter.post('/purchase', requireMerchant, async (req: Request, res: Respon
       },
     })
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000'
-    const checkoutSubdomainBase =
-      process.env.CHECKOUT_SUBDOMAIN_URL ||
-      clientUrl.replace('://', '://checkout.')
-    const checkoutUrl = `${checkoutSubdomainBase}/pay/${transaction.sessionId}`
+    const checkoutUrl = resolveCheckoutUrl(transaction.sessionId)
 
     return res.json({
       ok: true,

@@ -183,3 +183,116 @@ test('enterprise callback endpoint validates input, requires auth, and logs audi
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('subscription checkout uses CLIENT_URL without fabricating checkout subdomain and supports Vodafone Cash choice', async t => {
+  const savedClientUrl = process.env.CLIENT_URL
+  const savedSubdomainUrl = process.env.CHECKOUT_SUBDOMAIN_URL
+  const savedPlatformVodafone = process.env.PLATFORM_VODAFONE_CASH_NUMBER
+  process.env.CLIENT_URL = 'https://nilepay.example.test'
+  delete process.env.CHECKOUT_SUBDOMAIN_URL
+  process.env.PLATFORM_VODAFONE_CASH_NUMBER = '+201012345678'
+  t.after(() => {
+    if (savedClientUrl === undefined) delete process.env.CLIENT_URL; else process.env.CLIENT_URL = savedClientUrl
+    if (savedSubdomainUrl === undefined) delete process.env.CHECKOUT_SUBDOMAIN_URL; else process.env.CHECKOUT_SUBDOMAIN_URL = savedSubdomainUrl
+    if (savedPlatformVodafone === undefined) delete process.env.PLATFORM_VODAFONE_CASH_NUMBER; else process.env.PLATFORM_VODAFONE_CASH_NUMBER = savedPlatformVodafone
+  })
+
+  const { checkoutRouter } = await import('./checkoutRoutes.js')
+  const merchant = {
+    id: 'merchant-sub',
+    businessName: 'Sub Shop',
+    email: 'sub@shop.test',
+    approvalStatus: 'APPROVED',
+    isActive: true,
+    subscriptionPlan: 'FREE_TRIAL',
+    isFreeTrial: true,
+    checkoutTtlMin: 10,
+    instapayHandle: 'shop@instapay',
+    vodafoneCashNumber: null,
+    vodafoneCashPaymentUrl: null,
+  }
+  let storedTx: any = null
+  mockMethod(t, db.authSession, 'findUnique', async () => ({
+    id: 'session-sub',
+    kind: 'MERCHANT',
+    clientId: merchant.id,
+    expiresAt: new Date(Date.now() + 60000),
+    lastSeenAt: new Date(),
+    revokedAt: null,
+  }))
+  mockMethod(t, db.authSession, 'updateMany', async () => ({ count: 1 }))
+  mockMethod(t, db.client, 'findUnique', async () => merchant)
+  mockMethod(t, db.plan, 'findUnique', async ({ where }: any) => {
+    if (where.name === 'BASIC') return { name: 'BASIC', priceEgp: 199, periodDays: 30, maxTransactions: 50, isActive: true }
+    return null
+  })
+  mockMethod(t, db.transaction, 'create', async ({ data }: any) => {
+    storedTx = {
+      id: 'tx-sub-1',
+      sessionId: 'cmy_sub_test_1',
+      createdAt: new Date(),
+      paymentMethod: 'INSTAPAY',
+      paymentMethodSelectedAt: null,
+      detectedRef: null,
+      detectedAmountEgp: null,
+      detectedAmountCents: null,
+      detectedAt: null,
+      productCategory: null,
+      items: null,
+      returnUrl: null,
+      ...data,
+    }
+    return storedTx
+  })
+  mockMethod(t, db.transaction, 'findUnique', async () => (storedTx ? { ...storedTx, client: merchant } : null))
+  mockMethod(t, db.transaction, 'updateMany', async ({ where, data }: any) => {
+    if (!storedTx || storedTx.id !== where.id || storedTx.purpose !== where.purpose || storedTx.allowPaymentChoice !== where.allowPaymentChoice) {
+      return { count: 0 }
+    }
+    storedTx = { ...storedTx, ...data }
+    return { count: 1 }
+  })
+
+  const app = express()
+  app.use(express.json())
+  app.use('/subscription', planRouter)
+  app.use('/checkout', checkoutRouter)
+  const server = app.listen(0, '127.0.0.1')
+  try {
+    await once(server, 'listening')
+    const base = `http://127.0.0.1:${(server.address() as any).port}`
+    const headers = { Authorization: 'Bearer ims_test-sub', 'Content-Type': 'application/json' }
+
+    const createRes = await fetch(`${base}/subscription/checkout`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ planName: 'BASIC' }),
+    })
+    assert.equal(createRes.status, 200)
+    const createBody = await createRes.json() as any
+    assert.equal(createBody.checkoutUrl, 'https://nilepay.example.test/pay/cmy_sub_test_1')
+    assert.equal(storedTx.allowPaymentChoice, true)
+    assert.equal(storedTx.senderHandle, 'pending@instapay')
+
+    const getRes = await fetch(`${base}/checkout/cmy_sub_test_1`)
+    assert.equal(getRes.status, 200)
+    const getBody = await getRes.json() as any
+    assert.equal(getBody.checkout.canChoosePaymentMethod, true)
+    assert.equal(getBody.checkout.checkoutUrl, 'https://nilepay.example.test/pay/cmy_sub_test_1')
+    assert.ok(getBody.checkout.secondsRemaining > 600)
+
+    const vfRes = await fetch(`${base}/checkout/cmy_sub_test_1/vodafone-cash`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ senderPhone: '01098765432' }),
+    })
+    assert.equal(vfRes.status, 200)
+    const vfBody = await vfRes.json() as any
+    assert.equal(vfBody.paymentMethod, 'VODAFONE_CASH')
+    assert.equal(vfBody.recipientHandle, '01012345678')
+    assert.equal(vfBody.senderHandle, '01098765432')
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

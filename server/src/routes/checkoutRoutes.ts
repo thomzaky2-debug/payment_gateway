@@ -5,6 +5,7 @@ import { normalizeHandle } from '../services/matcherService.js'
 import { sendInternalError } from '../lib/safeError.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
 import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
+import { getPlatformVodafoneCash, resolveCheckoutUrl } from '../lib/platformPayment.js'
 
 export const checkoutRouter = Router()
 
@@ -22,14 +23,14 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
     }
 
     const merchantTtlMin = (tx.client as any)?.checkoutTtlMin || 10
-    const merchantTtlSec = merchantTtlMin * 60
+    const maxTtlSec = tx.purpose === 'SUBSCRIPTION' ? 30 * 60 : merchantTtlMin * 60
     const now = Date.now()
     const expiresAtMs = new Date(tx.expiresAt).getTime()
     let secondsRemaining = Math.max(0, Math.ceil((expiresAtMs - now) / 1000))
     const currentStatus = tx.status
 
-    if (secondsRemaining > merchantTtlSec) {
-      secondsRemaining = merchantTtlSec
+    if (secondsRemaining > maxTtlSec) {
+      secondsRemaining = maxTtlSec
     }
 
     // The hosted page must not reveal where to send money until the customer has
@@ -79,11 +80,10 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
     const startDate = tx.createdAt ? tx.createdAt.toISOString() : new Date().toISOString()
     const endDate = new Date(new Date(startDate).getTime() + periodDays * 24 * 60 * 60 * 1000).toISOString()
 
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000'
-    const checkoutSubdomainBase =
-      process.env.CHECKOUT_SUBDOMAIN_URL ||
-      clientUrl.replace('://', '://checkout.')
-    const checkoutUrl = `${checkoutSubdomainBase}/pay/${tx.sessionId}`
+    const checkoutUrl = resolveCheckoutUrl(tx.sessionId)
+    const hasVodafoneWallet = tx.purpose === 'SUBSCRIPTION'
+      ? Boolean((await getPlatformVodafoneCash()).number)
+      : Boolean(tx.client.vodafoneCashNumber)
 
     let merchantWebsiteUrl: string | null = null
     const clientWebhookUrl = (tx.client as any)?.webhookUrl
@@ -108,7 +108,7 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
         senderHandle: tx.senderHandle,
         paymentMethod: tx.paymentMethod,
         requiresPaymentSelection: tx.allowPaymentChoice,
-        canChoosePaymentMethod: currentStatus === 'PENDING' && tx.allowPaymentChoice && !tx.paymentMethodSelectedAt && Boolean(tx.client.vodafoneCashNumber),
+        canChoosePaymentMethod: currentStatus === 'PENDING' && tx.allowPaymentChoice && !tx.paymentMethodSelectedAt && hasVodafoneWallet,
         amountEgp: tx.amountEgp,
         // Exact amount that will be collected, normalised to piasters.
         amountChargedEgp: (tx.amountCents ?? Math.round(Number(tx.amountEgp) * 100)) / 100,
@@ -256,6 +256,31 @@ checkoutRouter.patch('/:sessionId/vodafone-cash', async (req: Request, res: Resp
     const now = new Date()
     const tx = await getCheckoutSession(String(req.params.sessionId))
     if (!tx) return res.status(404).json({ ok: false, error: 'Checkout session not found' })
+    if (tx.purpose === 'SUBSCRIPTION') {
+      const platformVodafone = await getPlatformVodafoneCash()
+      if (!platformVodafone.number) {
+        return res.status(400).json({ ok: false, error: 'Vodafone Cash is unavailable for platform billing.' })
+      }
+      const changed = await db.transaction.updateMany({
+        where: {
+          id: tx.id, purpose: 'SUBSCRIPTION',
+          paymentMethod: 'INSTAPAY', allowPaymentChoice: true, paymentMethodSelectedAt: null,
+          status: 'PENDING', expiresAt: { gt: now },
+        },
+        data: {
+          paymentMethod: 'VODAFONE_CASH', paymentMethodSelectedAt: now, allowPaymentChoice: false,
+          senderHandle: phone, recipientHandle: platformVodafone.number, deepLinkUrl: platformVodafone.deepLinkUrl,
+        },
+      })
+      if (!changed.count) return res.status(409).json({ ok: false, error: 'Payment selection is no longer available. Reload checkout.' })
+      return res.json({
+        ok: true,
+        senderHandle: phone,
+        recipientHandle: platformVodafone.number,
+        paymentMethod: 'VODAFONE_CASH',
+        deepLinkUrl: platformVodafone.deepLinkUrl,
+      })
+    }
     const number = tx.client.vodafoneCashNumber
     const configuredLink = tx.client.vodafoneCashPaymentUrl
     const deepLinkUrl = parseVodafoneCashPaymentLink(configuredLink) ?? ''

@@ -10,6 +10,7 @@ import {
 } from '../views/subscriptionEmail.js'
 import { enqueueSubscriptionWebhookOutbox } from './settlementService.js'
 import { emitMerchantNotification } from './notificationService.js'
+import { resolveCheckoutUrl } from '../lib/platformPayment.js'
 
 export function calculateNextBillingDate(fromDate: Date, interval = 'MONTHLY', intervalDays = 30): Date {
   const next = new Date(fromDate.getTime())
@@ -42,14 +43,6 @@ function generateInvoiceNumber(): string {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase()
   return `INV-${datePart}-${randomPart}`
-}
-
-function resolveCheckoutUrl(sessionId: string): string {
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000'
-  const checkoutSubdomainBase =
-    process.env.CHECKOUT_SUBDOMAIN_URL ||
-    clientUrl.replace('://', '://checkout.')
-  return `${checkoutSubdomainBase}/pay/${sessionId}`
 }
 
 export async function createCustomerSubscriptionPlan(
