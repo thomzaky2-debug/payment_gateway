@@ -123,11 +123,14 @@ class InstaPayNotificationListener : NotificationListenerService() {
         if (messaging != null) {
             if (messaging.isGroupConversation) return null
             val message = messaging.messages.lastOrNull() ?: return null
-            if (message.person?.name?.toString()?.trim() != "VF-Cash") return null
+            val sender = message.person?.name?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: messaging.conversationTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+            if (!"VF-Cash".equals(sender, ignoreCase = true)) return null
             return VodafoneCashParser.parse(message.text?.toString() ?: return null)
         }
         val extras = notification.extras ?: return null
-        if (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() != "VF-Cash") return null
+        if (!"VF-Cash".equals(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim(), ignoreCase = true)) return null
         return sequenceOf(Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TEXT)
             .mapNotNull { extras.getCharSequence(it)?.toString()?.let(VodafoneCashParser::parse) }
             .firstOrNull()

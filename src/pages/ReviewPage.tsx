@@ -573,7 +573,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 : 'linear-gradient(180deg, #fffbeb 0%, #ffffff 100%)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
               <span
                 style={{
                   display: 'inline-flex',
@@ -593,6 +593,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                 <Clock size={12} />
                 <span>{isRtl ? 'جلسة منتهية الصلاحية' : 'EXPIRED SESSION'}</span>
               </span>
+
+              <PaymentMethodLogo method={item.paymentMethod} size={14} showLabel asPill isRtl={isRtl} />
 
               <span
                 style={{
@@ -724,7 +726,9 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               {/* Intended Payer Handle */}
               <div style={{ borderInlineStart: isDark ? '1px solid rgba(51, 65, 85, 0.4)' : '1px solid #e2e8f0', paddingInlineStart: '12px' }}>
                 <div style={{ fontSize: '10px', fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  {isRtl ? 'حساب العميل المتوقع' : 'Intended Payer IPA'}
+                  {item.paymentMethod === 'VODAFONE_CASH'
+                    ? (isRtl ? 'محفظة العميل المتوقعة' : 'Intended Payer Wallet')
+                    : (isRtl ? 'حساب العميل المتوقع' : 'Intended Payer IPA')}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '3px' }}>
                   <User size={13} style={{ color: isDark ? '#94a3b8' : '#64748b', flexShrink: 0 }} />
@@ -933,7 +937,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               : 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
             {/* Category Pill */}
             <span
               style={{
@@ -954,6 +958,8 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
               {cfg.icon}
               <span>{cfg.badgeText}</span>
             </span>
+
+            <PaymentMethodLogo method={item.paymentMethod} size={14} showLabel asPill isRtl={isRtl} />
 
             {/* Sequence Counter */}
             <span
@@ -1903,7 +1909,7 @@ export function ReviewPage({ showToast, showConfirm, onNavigate, subPath, onSubP
                           : 'linear-gradient(180deg, #fef2f2 0%, #ffffff 100%)',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span
                           style={{
                             display: 'inline-flex',

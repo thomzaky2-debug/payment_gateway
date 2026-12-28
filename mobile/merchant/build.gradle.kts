@@ -16,8 +16,8 @@ android {
         applicationId = "com.nilepay.merchant"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.4.1"
+        versionCode = 9
+        versionName = "1.4.2"
         buildConfigField("String", "API_BASE_URL", "\"https://nilepay-api-v2.runasp.net/\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

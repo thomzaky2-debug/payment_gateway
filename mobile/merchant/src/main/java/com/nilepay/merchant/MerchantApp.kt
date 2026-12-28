@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -47,8 +49,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Notifications
@@ -83,6 +87,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -110,6 +115,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.repeatOnLifecycle
@@ -136,6 +142,7 @@ import com.nilepay.designsystem.components.labelResource
 import com.nilepay.designsystem.theme.NilePayTheme
 import com.nilepay.merchant.detection.DetectionDatabase
 import com.nilepay.merchant.detection.DetectorKeepAliveService
+import com.nilepay.merchant.detection.VodafoneCashParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1118,10 +1125,15 @@ private fun PaymentCard(payment: MerchantPayment, onClick: (MerchantPayment) -> 
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val subtitleText = if (payment.paymentMethod == "VODAFONE_CASH" && !payment.reference.isNullOrBlank()) {
+                    "${CairoTime.formatCard(payment.createdAt)} · ${payment.reference}"
+                } else {
+                    CairoTime.formatCard(payment.createdAt)
+                }
                 Text(
-                    CairoTime.formatCard(payment.createdAt),
+                    subtitleText,
                     modifier = Modifier.weight(1f).padding(start = 36.dp),
-                    style = NilePayTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                    style = NilePayTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                     color = NilePayTheme.colors.onSurfaceSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1169,6 +1181,7 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    var refCopied by remember { mutableStateOf(false) }
     val dialogHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
     val paymentStatus = NilePayStatus.fromApiStatus(payment.status)
     val status = stringResource(paymentStatus.labelResource())
@@ -1177,17 +1190,32 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
     val paymentId = payment.sessionId.ifBlank { payment.id }
     val formattedDate = CairoTime.formatDetail(payment.createdAt)
     val categoryText = payment.productCategory?.ifBlank { null } ?: unavailable
-    val receipt = stringResource(
-        R.string.receipt_share_template,
-        payment.receivedAmountEgp ?: payment.amountEgp,
-        payment.sender,
-        status,
-        categoryText,
-        paymentId,
-        formattedDate,
-        amount(payment.expectedAmountEgp),
-        amount(payment.receivedAmountEgp)
+    val isVodafoneCash = payment.paymentMethod == "VODAFONE_CASH"
+    val operationReference = remember(payment.reference, payment.note, isVodafoneCash) {
+        payment.reference?.takeIf { it.isNotBlank() }
+            ?: if (isVodafoneCash) VodafoneCashParser.extractOperationNumber(payment.note) else null
+    }
+    val referenceLabel = stringResource(
+        if (isVodafoneCash) R.string.vodafone_operation_number else R.string.payment_reference
     )
+    val receipt = buildString {
+        append(
+            context.getString(
+                R.string.receipt_share_template,
+                payment.receivedAmountEgp ?: payment.amountEgp,
+                payment.sender,
+                status,
+                categoryText,
+                paymentId,
+                formattedDate,
+                amount(payment.expectedAmountEgp),
+                amount(payment.receivedAmountEgp)
+            )
+        )
+        if (operationReference != null) {
+            append("\n$referenceLabel: $operationReference")
+        }
+    }
 
     val needsReview = paymentStatus in setOf(
         NilePayStatus.Overpaid,
@@ -1230,8 +1258,8 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1260,7 +1288,7 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                             .fillMaxWidth()
                             .clip(NilePayTheme.shapes.medium)
                             .background(NilePayTheme.colors.surfaceSubtle)
-                            .padding(14.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1277,14 +1305,16 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                                 .fillMaxWidth()
                                 .clip(NilePayTheme.shapes.medium)
                                 .background(NilePayTheme.colors.statusPendingContainer)
-                                .padding(12.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                stringResource(when {
-                                    payment.source == "unmatched" -> R.string.payment_unmatched_hint
-                                    else -> R.string.payment_review_hint
-                                }),
-                                style = NilePayTheme.typography.bodyMedium,
+                                stringResource(
+                                    when {
+                                        payment.source == "unmatched" -> R.string.payment_unmatched_hint
+                                        else -> R.string.payment_review_hint
+                                    }
+                                ),
+                                style = NilePayTheme.typography.bodySmall,
                                 color = NilePayTheme.colors.onSurface
                             )
                         }
@@ -1296,24 +1326,108 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                         )
                     }
 
-                    NilePayCard(contentPadding = PaddingValues(12.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DetailRow(stringResource(R.string.payment_sender), payment.sender)
-                            if (payment.paymentMethod == "VODAFONE_CASH") {
-                                DetailRow(stringResource(R.string.payment_method), stringResource(R.string.vodafone_cash))
+                    if (payment.expectedAmountEgp != null || payment.receivedAmountEgp != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(NilePayTheme.shapes.medium)
+                                .border(1.dp, NilePayTheme.colors.border, NilePayTheme.shapes.medium)
+                                .background(NilePayTheme.colors.surfaceCard)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                                AmountSummaryCell(
+                                    label = stringResource(R.string.payment_expected_short),
+                                    value = amount(payment.expectedAmountEgp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                VerticalDivider(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    thickness = 0.75.dp,
+                                    color = NilePayTheme.colors.border
+                                )
+                                AmountSummaryCell(
+                                    label = stringResource(R.string.payment_received_short),
+                                    value = amount(payment.receivedAmountEgp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (payment.expectedAmountEgp != null && payment.receivedAmountEgp != null) {
+                                    VerticalDivider(
+                                        modifier = Modifier.fillMaxHeight(),
+                                        thickness = 0.75.dp,
+                                        color = NilePayTheme.colors.border
+                                    )
+                                    AmountSummaryCell(
+                                        label = stringResource(R.string.payment_difference_short),
+                                        value = amount(payment.receivedAmountEgp - payment.expectedAmountEgp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
-                            DetailRow(stringResource(R.string.payment_status), status)
-                            DetailRow(stringResource(R.string.product_category), categoryText)
-                            DetailRow(stringResource(R.string.payment_expected), amount(payment.expectedAmountEgp))
-                            DetailRow(stringResource(R.string.payment_received), amount(payment.receivedAmountEgp))
-                            if (payment.expectedAmountEgp != null && payment.receivedAmountEgp != null) {
-                                DetailRow(stringResource(R.string.payment_difference), amount(payment.receivedAmountEgp - payment.expectedAmountEgp))
+                        }
+                    }
+
+                    val tableRows = buildList<Triple<String, String, Boolean>> {
+                        add(Triple(stringResource(R.string.payment_sender), payment.sender, false))
+                        add(
+                            Triple(
+                                stringResource(R.string.payment_method),
+                                stringResource(if (isVodafoneCash) R.string.vodafone_cash else R.string.instapay),
+                                false
+                            )
+                        )
+                        if (operationReference != null) {
+                            add(Triple(referenceLabel, operationReference, true))
+                        }
+                        add(
+                            Triple(
+                                stringResource(R.string.payment_status),
+                                if (paymentStatus == NilePayStatus.Unknown) "$status (${payment.status})" else status,
+                                false
+                            )
+                        )
+                        payment.productCategory?.takeIf { it.isNotBlank() }?.let {
+                            add(Triple(stringResource(R.string.product_category), it, false))
+                        }
+                        add(Triple(stringResource(R.string.payment_date), formattedDate, false))
+                        payment.expiresAt?.let {
+                            add(Triple(stringResource(R.string.payment_expiry), CairoTime.formatDetail(it), false))
+                        }
+                        add(Triple(stringResource(R.string.payment_id), paymentId, false))
+                        payment.note?.takeIf { it.isNotBlank() }?.let {
+                            add(Triple(stringResource(R.string.payment_note), it, false))
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(NilePayTheme.shapes.medium)
+                            .border(1.dp, NilePayTheme.colors.border, NilePayTheme.shapes.medium)
+                            .background(NilePayTheme.colors.surfaceCard)
+                    ) {
+                        tableRows.forEachIndexed { index, (label, value, copyable) ->
+                            TableDetailRow(
+                                label = label,
+                                value = value,
+                                trailingAction = if (copyable) {
+                                    {
+                                        Icon(
+                                            imageVector = if (refCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                            contentDescription = stringResource(if (refCopied) R.string.reference_copied else R.string.copy_reference),
+                                            tint = if (refCopied) NilePayTheme.colors.statusConfirmed else NilePayTheme.colors.primary,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clickable {
+                                                    clipboard.setText(AnnotatedString(value))
+                                                    refCopied = true
+                                                }
+                                        )
+                                    }
+                                } else null
+                            )
+                            if (index < tableRows.lastIndex) {
+                                HorizontalDivider(thickness = 0.75.dp, color = NilePayTheme.colors.border)
                             }
-                            payment.expiresAt?.let { DetailRow(stringResource(R.string.payment_expiry), CairoTime.formatDetail(it)) }
-                            if (paymentStatus == NilePayStatus.Unknown) DetailRow("API status", payment.status)
-                            DetailRow(stringResource(R.string.payment_date), formattedDate)
-                            DetailRow(stringResource(R.string.payment_id), paymentId)
-                            payment.note?.let { DetailRow(stringResource(R.string.payment_note), it) }
                         }
                     }
 
@@ -1321,46 +1435,114 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                         parseOrderItems(payment.note, payment.receivedAmountEgp ?: payment.amountEgp)
                     }
                     if (parsedProducts.isNotEmpty()) {
-                        NilePayCard(contentPadding = PaddingValues(12.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Payments, contentDescription = null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(15.dp))
+                                    Text(stringResource(R.string.product_order_details), style = NilePayTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                                Text("${parsedProducts.size} items", style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(NilePayTheme.shapes.medium)
+                                    .border(1.dp, NilePayTheme.colors.border, NilePayTheme.shapes.medium)
+                                    .background(NilePayTheme.colors.surfaceCard)
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(NilePayTheme.colors.surfaceSubtle)
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Filled.Payments, contentDescription = null, tint = NilePayTheme.colors.primary, modifier = Modifier.size(16.dp))
-                                        Text(stringResource(R.string.product_order_details), style = NilePayTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text("${parsedProducts.size} items", style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
+                                    Text(
+                                        stringResource(R.string.table_item),
+                                        modifier = Modifier.weight(0.54f),
+                                        style = NilePayTheme.typography.labelSmall,
+                                        color = NilePayTheme.colors.onSurfaceSecondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        stringResource(R.string.table_qty),
+                                        modifier = Modifier.weight(0.16f),
+                                        style = NilePayTheme.typography.labelSmall,
+                                        color = NilePayTheme.colors.onSurfaceSecondary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        stringResource(R.string.table_total),
+                                        modifier = Modifier.weight(0.30f),
+                                        style = NilePayTheme.typography.labelSmall,
+                                        color = NilePayTheme.colors.onSurfaceSecondary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End
+                                    )
                                 }
+                                HorizontalDivider(thickness = 0.75.dp, color = NilePayTheme.colors.border)
                                 parsedProducts.forEachIndexed { index, item ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(NilePayTheme.shapes.small)
-                                            .background(NilePayTheme.colors.surfaceSubtle)
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                            .padding(horizontal = 9.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${index + 1}. ${item.name}", style = NilePayTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            Text("%.2f EGP/unit".format(item.unitPrice), style = NilePayTheme.typography.bodySmall, color = NilePayTheme.colors.onSurfaceSecondary)
-                                        }
-                                        Text("×${item.quantity}  %.2f EGP".format(item.total), style = NilePayTheme.typography.labelLarge, color = NilePayTheme.colors.statusConfirmed)
+                                        Text(
+                                            "${index + 1}. ${item.name}",
+                                            modifier = Modifier.weight(0.54f),
+                                            style = NilePayTheme.typography.bodySmall,
+                                            color = NilePayTheme.colors.onSurface,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "×${item.quantity}",
+                                            modifier = Modifier.weight(0.16f),
+                                            style = NilePayTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                            color = NilePayTheme.colors.onSurfaceSecondary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "%.2f EGP".format(item.total),
+                                            modifier = Modifier.weight(0.30f),
+                                            style = NilePayTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                            color = NilePayTheme.colors.statusConfirmed,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (index < parsedProducts.lastIndex) {
+                                        HorizontalDivider(thickness = 0.75.dp, color = NilePayTheme.colors.border)
                                     }
                                 }
                             }
                         }
                     }
 
-                    NilePayButton(stringResource(if (copied) R.string.id_copied else R.string.copy_payment_id), {
-                        clipboard.setText(AnnotatedString(paymentId)); copied = true
-                    }, modifier = Modifier.fillMaxWidth(), style = NilePayButtonStyle.Secondary)
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         NilePayButton(
-                            text = stringResource(R.string.share_receipt),
+                            text = stringResource(if (copied) R.string.id_copied else R.string.copy_payment_id),
+                            onClick = {
+                                clipboard.setText(AnnotatedString(paymentId))
+                                copied = true
+                            },
+                            modifier = Modifier.weight(1.35f),
+                            style = NilePayButtonStyle.Secondary
+                        )
+                        NilePayButton(
+                            text = stringResource(R.string.share_short),
                             onClick = {
                                 context.startActivity(
                                     Intent.createChooser(
@@ -1372,19 +1554,96 @@ internal fun PaymentDetailsDialog(payment: MerchantPayment, onDismiss: () -> Uni
                                     )
                                 )
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                            style = NilePayButtonStyle.Secondary,
-                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) }
-                        )
-                        NilePayButton(
-                            text = stringResource(R.string.close_notice),
-                            onClick = onDismiss,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = NilePayButtonStyle.Primary
+                            modifier = Modifier.weight(1f),
+                            style = NilePayButtonStyle.Primary,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AmountSummaryCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = NilePayTheme.typography.labelSmall,
+            color = NilePayTheme.colors.onSurfaceSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = NilePayTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+            color = NilePayTheme.colors.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TableDetailRow(
+    label: String,
+    value: String,
+    trailingAction: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(0.37f)
+                .fillMaxHeight()
+                .background(NilePayTheme.colors.surfaceSubtle.copy(alpha = 0.55f))
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = label,
+                style = NilePayTheme.typography.labelSmall,
+                color = NilePayTheme.colors.onSurfaceSecondary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        VerticalDivider(
+            modifier = Modifier.fillMaxHeight(),
+            thickness = 0.75.dp,
+            color = NilePayTheme.colors.border
+        )
+        Row(
+            modifier = Modifier
+                .weight(0.63f)
+                .fillMaxHeight()
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = value,
+                modifier = Modifier.weight(1f),
+                style = NilePayTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                color = NilePayTheme.colors.onSurface,
+                fontWeight = FontWeight.Medium
+            )
+            trailingAction?.invoke()
         }
     }
 }

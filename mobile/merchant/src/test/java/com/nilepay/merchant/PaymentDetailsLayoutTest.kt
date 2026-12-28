@@ -43,4 +43,49 @@ class PaymentDetailsLayoutTest {
         compose.onNodeWithText("Payment ID copied").assertExists()
         compose.onNodeWithTag("payment-details").captureRoboImage("build/outputs/merchant-design/receipt-large-text.png")
     }
+
+    @Test fun vodafoneCashDisplaysOperationNumberInCompactTable() {
+        compose.setContent {
+            NilePayTheme(storeStyle = true) {
+                PaymentDetailsDialog(MerchantPayment(
+                    id = "vc-1",
+                    sessionId = "session-vc-123456",
+                    sender = "01000000001",
+                    amountEgp = 250.0,
+                    status = "CONFIRMED",
+                    createdAt = "2026-12-28T12:00:00Z",
+                    reference = "027113364497",
+                    note = "Order #101: Keyboard x1",
+                    expectedAmountEgp = 250.0,
+                    receivedAmountEgp = 250.0,
+                    productCategory = "Electronics",
+                    paymentMethod = "VODAFONE_CASH"
+                ), {})
+            }
+        }
+        assertTrue(compose.onNodeWithTag("payment-details").fetchSemanticsNode().boundsInRoot.height <= 654f)
+        compose.onNodeWithText("Operation No.").assertExists()
+        compose.onNodeWithText("027113364497").assertExists()
+        compose.onNodeWithText("Vodafone Cash").assertExists()
+    }
+
+    @Test fun vodafoneCashExtractsOperationNumberFromNoteWhenReferenceMissing() {
+        compose.setContent {
+            NilePayTheme(storeStyle = true) {
+                PaymentDetailsDialog(MerchantPayment(
+                    id = "vc-2",
+                    sessionId = "session-vc-789012",
+                    sender = "01000000002",
+                    amountEgp = 150.0,
+                    status = "PENDING",
+                    createdAt = "2026-12-28T12:05:00Z",
+                    reference = null,
+                    note = "رقم العملية: ٠٢٧١١٣٣٦٤٤٩٧",
+                    paymentMethod = "VODAFONE_CASH"
+                ), {})
+            }
+        }
+        compose.onNodeWithText("Operation No.").assertExists()
+        compose.onNodeWithText("027113364497").assertExists()
+    }
 }

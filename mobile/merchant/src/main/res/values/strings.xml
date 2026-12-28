@@ -203,4 +203,15 @@
     <string name="health_chip_battery">Battery</string>
     <string name="health_chip_alerts">Alerts</string>
     <string name="health_chip_consent">Consent</string>
+    <string name="instapay">InstaPay</string>
+    <string name="vodafone_operation_number">Operation No.</string>
+    <string name="copy_reference">Copy reference</string>
+    <string name="reference_copied">Copied</string>
+    <string name="share_short">Share</string>
+    <string name="table_item">Item</string>
+    <string name="table_qty">Qty</string>
+    <string name="table_total">Total</string>
+    <string name="payment_expected_short">Expected</string>
+    <string name="payment_received_short">Received</string>
+    <string name="payment_difference_short">Diff</string>
 </resources>
