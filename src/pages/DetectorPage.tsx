@@ -6,7 +6,8 @@ import {
   Copy, Check
 } from 'lucide-react';
 import { dateLocale } from '../utils/dateLocale';
-import { settingsApi } from '../services/api';
+import { io, type Socket } from 'socket.io-client';
+import { apiOrigin, settingsApi } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { BRAND } from '../theme/brand';
@@ -24,43 +25,109 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [showSetupSteps, setShowSetupSteps] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [liveConnected, setLiveConnected] = useState(false);
 
-  const fetchDetectorData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  const fetchDetectorData = useCallback(async (mode: 'initial' | 'manual' | 'silent' = 'initial') => {
+    if (mode === 'manual') setRefreshing(true);
+    else if (mode === 'initial') setLoading(true);
     try {
       const data = await settingsApi.get();
       if (data.ok) {
         setDevices(data.devices || []);
         setSettings(data.settings || null);
+        setNowMs(Date.now());
       }
-      if (isRefresh && showToast) {
+      if (mode === 'manual' && showToast) {
         showToast('success', isRtl ? 'تم تحديث البيانات بنجاح' : 'Detector data refreshed successfully');
       }
-    } catch (err: any) {
-      if (showToast) {
+    } catch {
+      if (mode !== 'silent' && showToast) {
         showToast('error', isRtl ? 'فشل تحميل بيانات الكاشف' : 'Failed to load detector heartbeat data');
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mode === 'manual') setRefreshing(false);
+      else if (mode === 'initial') setLoading(false);
     }
   }, [showToast, isRtl]);
 
   useEffect(() => {
-    fetchDetectorData();
+    void fetchDetectorData('initial');
   }, [fetchDetectorData]);
 
-  const latestDevice = devices.length > 0 ? devices[0] : null;
+  // Layer 1: Instant Socket.IO push for detector heartbeats & enrollment/revocation.
+  useEffect(() => {
+    const socket: Socket = io(apiOrigin || undefined, { withCredentials: true });
+    socket.on('connect', () => {
+      setLiveConnected(true);
+      socket.emit('merchant:join');
+    });
+    socket.on('disconnect', () => {
+      setLiveConnected(false);
+    });
+    socket.on('detector:heartbeat', (incoming: any) => {
+      if (!incoming || (!incoming.id && !incoming.deviceId)) return;
+      setDevices((prev) => {
+        const index = prev.findIndex(
+          (d) => (incoming.id && d.id === incoming.id) || (incoming.deviceId && d.deviceId === incoming.deviceId)
+        );
+        const next = index >= 0
+          ? prev.map((d, i) => (i === index ? { ...d, ...incoming } : d))
+          : [incoming, ...prev];
+        return [...next].sort(
+          (a, b) => new Date(b.lastSeenAt || 0).getTime() - new Date(a.lastSeenAt || 0).getTime()
+        );
+      });
+      setNowMs(Date.now());
+    });
+    socket.on('detector:updated', () => {
+      void fetchDetectorData('silent');
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [fetchDetectorData]);
+
+  // Layer 2: 1-second live clock so "Last seen", quality bars, and online/offline flip immediately.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Layer 3: Silent 15s fallback poll plus immediate refresh when tab regains focus/visibility.
+  useEffect(() => {
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchDetectorData('silent');
+      }
+    }, 15_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+        void fetchDetectorData('silent');
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [fetchDetectorData]);
+
+  const latestDevice = devices.find((d) => !d.revokedAt) || null;
   const unreadCount = Number(latestDevice?.unreadNotifications || 0);
   const droppedCount = Number(latestDevice?.droppedNotifications || 0);
   const detectionWarning = unreadCount > 0 || droppedCount > 0;
-  const isOnline = latestDevice && (Date.now() - new Date(latestDevice.lastSeenAt).getTime()) < 10 * 60 * 1000;
+  const isOnline = Boolean(latestDevice) && (nowMs - new Date(latestDevice.lastSeenAt).getTime()) < 10 * 60 * 1000;
   // The app keeps reporting while notification access is revoked, so "online"
   // alone says nothing about whether payments can be detected.
   const listenerDisabled = Boolean(latestDevice) && latestDevice.listenerEnabled === false;
   const timeSinceLastSeen = latestDevice
-    ? Math.floor((Date.now() - new Date(latestDevice.lastSeenAt).getTime()) / 1000)
+    ? Math.max(0, Math.floor((nowMs - new Date(latestDevice.lastSeenAt).getTime()) / 1000))
     : null;
 
   const formatTimeSince = (seconds: number) => {
@@ -157,31 +224,68 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
             </div>
           </div>
         </div>
-        <button
-          onClick={() => fetchDetectorData(true)}
-          disabled={refreshing}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 20px',
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
-            borderRadius: '12px',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: refreshing ? 'wait' : 'pointer',
-            color: textPrimary,
-            transition: 'all 0.25s ease',
-            opacity: refreshing ? 0.7 : 1,
-            boxShadow: isDark ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
-          }}
-        >
-          <RefreshCw size={15} style={refreshing ? { animation: 'spin 1s linear infinite' } : {}} />
-          {refreshing
-            ? (isRtl ? 'جاري التحديث...' : 'Refreshing...')
-            : (isRtl ? 'تحديث الحالة' : 'Refresh Status')}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 11px',
+              borderRadius: '999px',
+              fontSize: '12px',
+              fontWeight: 700,
+              backgroundColor: liveConnected
+                ? isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5'
+                : isDark ? 'rgba(56, 189, 248, 0.14)' : '#f0f9ff',
+              border: liveConnected
+                ? isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0'
+                : isDark ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid #bae6fd',
+              color: liveConnected
+                ? isDark ? '#34d399' : '#047857'
+                : isDark ? '#38bdf8' : '#0284c7',
+            }}
+          >
+            <span
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                backgroundColor: liveConnected ? '#10b981' : '#38bdf8',
+                animation: liveConnected ? 'pulseGreen 2s ease-in-out infinite' : undefined,
+              }}
+            />
+            <span>
+              {liveConnected
+                ? (isRtl ? 'مباشر' : 'Live')
+                : (isRtl ? 'تحديث تلقائي' : 'Auto-refresh')}
+            </span>
+          </span>
+          <button
+            onClick={() => fetchDetectorData('manual')}
+            disabled={refreshing}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 20px',
+              backgroundColor: isDark ? '#1e293b' : '#ffffff',
+              border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+              borderRadius: '12px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: refreshing ? 'wait' : 'pointer',
+              color: textPrimary,
+              transition: 'all 0.25s ease',
+              opacity: refreshing ? 0.7 : 1,
+              boxShadow: isDark ? 'none' : '0 2px 6px rgba(0,0,0,0.06)',
+            }}
+          >
+            <RefreshCw size={15} style={refreshing ? { animation: 'spin 1s linear infinite' } : {}} />
+            {refreshing
+              ? (isRtl ? 'جاري التحديث...' : 'Refreshing...')
+              : (isRtl ? 'تحديث الحالة' : 'Refresh Status')}
+          </button>
+        </div>
       </div>
 
       {/* ─── Hero Status Banner ─── */}
@@ -270,7 +374,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                 }} />
               )}
             </div>
-            <p style={{
+            <div style={{
               fontSize: '13px',
               color: isOnline
                 ? (isDark ? 'rgba(52,211,153,0.8)' : 'rgba(255,255,255,0.9)')
@@ -328,7 +432,7 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
                   ? 'قم بتثبيت NilePay Merchant على هاتف الاستقبال لبدء كشف المدفوعات تلقائياً.'
                   : 'Install NilePay Merchant on your receiving phone to start automatic payment detection.'
               )}
-            </p>
+            </div>
           </div>
         </div>
 
@@ -653,8 +757,8 @@ export function DetectorPage({ showToast }: DetectorPageProps) {
           </p>
           <p style={{ fontSize: '12px', color: textSecondary, margin: 0, lineHeight: 1.5 }}>
             {isRtl
-              ? 'جميع الاتصالات بين الكاشف والبوابة مشفرة بالكامل باستخدام TLS. يتم إرسال النبضات كل 30 ثانية.'
-              : 'All communication between the detector and gateway is end-to-end encrypted via TLS. Heartbeat pings are sent every 30 seconds.'}
+              ? 'جميع الاتصالات بين الكاشف والبوابة مشفرة بالكامل باستخدام TLS. تتم مزامنة حالة الاتصال ونبضات الكاشف تلقائياً وبشكل لحظي.'
+              : 'All communication between the detector and gateway is end-to-end encrypted via TLS. Connection status and heartbeats sync automatically in real time.'}
           </p>
         </div>
       </div>

@@ -78,3 +78,99 @@ test('the heartbeat stores whether the phone can read notifications', async (t) 
   assert.equal(noConsent.status, 200)
   assert.equal(stored.at(-1).update.listenerEnabled, false)
 })
+
+test('heartbeat emits real-time detector:heartbeat event to the merchant Socket.IO room', async (t) => {
+  const express = (await import('express')).default
+  const { createServer } = await import('node:http')
+  const { io: ioClient } = await import('socket.io-client')
+  const { db } = await import('../db.js')
+  const { settingsRouter } = await import('./settingsRoutes.js')
+  const { initSocketIO } = await import('../services/notificationService.js')
+
+  const saved = { client: (db as any).client, detectorDevice: (db as any).detectorDevice, authSession: (db as any).authSession }
+  t.after(() => Object.assign(db as any, saved))
+
+  const merchantId = 'client_heartbeat_ws_test'
+  ;(db as any).client = {
+    findUnique: async () => ({
+      id: merchantId, businessName: 'Heartbeat WS', approvalStatus: 'APPROVED', isActive: true,
+      subscriptionPlan: 'BASIC', isFreeTrial: false, txLimit: 100,
+      subscriptionEndsAt: new Date(Date.now() + 86_400_000),
+    }),
+  }
+  ;(db as any).authSession = {
+    findUnique: async () => ({
+      id: 's_hb_ws', kind: 'MERCHANT', clientId: merchantId, revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000), lastSeenAt: new Date(),
+    }),
+    update: async () => ({}),
+    create: async ({ data }: any) => data,
+  }
+  const now = new Date()
+  ;(db as any).detectorDevice = {
+    findUnique: async () => null,
+    upsert: async (args: any) => ({
+      id: 'dev_hb_ws',
+      deviceId: args.where.clientId_deviceId.deviceId,
+      name: 'Pixel Test',
+      appVersion: '1.4.2',
+      androidVersion: '14',
+      lastSeenAt: now,
+      lastIp: '127.0.0.1',
+      revokedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      unreadNotifications: 0,
+      droppedNotifications: 0,
+      lastUnreadAt: null,
+      listenerEnabled: true,
+    }),
+  }
+
+  const app = express()
+  app.use(express.json())
+  app.use('/api/settings', settingsRouter)
+  const server = createServer(app)
+  const io = initSocketIO(server, ['http://127.0.0.1'])
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const token = 'ims_heartbeat_ws_token'
+
+  const clientSocket = ioClient(`http://127.0.0.1:${port}`, {
+    auth: { token },
+    transports: ['websocket'],
+    reconnection: false,
+  })
+  t.after(async () => {
+    clientSocket.disconnect()
+    await new Promise<void>((resolve) => io.close(() => resolve()))
+    server.closeAllConnections?.()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    clientSocket.once('connect', () => resolve())
+    clientSocket.once('connect_error', reject)
+  })
+
+  const eventPromise = new Promise<any>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for detector:heartbeat')), 3000)
+    clientSocket.once('detector:heartbeat', (payload: any) => {
+      clearTimeout(timer)
+      resolve(payload)
+    })
+  })
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/settings/detector/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ deviceId: 'phone-ws-1', listenerEnabled: true, appVersion: '1.4.2' }),
+  })
+  assert.equal(res.status, 200)
+
+  const payload = await eventPromise
+  assert.equal(payload.deviceId, 'phone-ws-1')
+  assert.equal(payload.listenerEnabled, true)
+  assert.equal(payload.appVersion, '1.4.2')
+  assert.ok(payload.lastSeenAt)
+})

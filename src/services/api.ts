@@ -445,6 +445,10 @@ export const subscriptionApi = {
     const res = await api.get(`/subscription/status/${sessionId}`)
     return res.data
   },
+  async requestEnterpriseCallback(data?: { phone?: string; note?: string }) {
+    const res = await api.post('/subscription/enterprise-inquiry', data ?? {})
+    return res.data
+  },
 }
 
 // ─── Merchant Notifications API ─────────────────────────────────────

@@ -151,3 +151,17 @@ export function emitMerchantNotification(clientId: string, notification: {
 }) {
   emitToClient(clientId, 'notification:new', notification)
 }
+
+/**
+ * Emits a real-time detector heartbeat update to a specific merchant
+ */
+export function emitDetectorHeartbeat(clientId: string, device: Record<string, unknown>) {
+  emitToClient(clientId, 'detector:heartbeat', device)
+}
+
+/**
+ * Notifies a merchant dashboard when a detector device is enrolled or revoked
+ */
+export function emitDetectorUpdated(clientId: string, reason: 'enrolled' | 'revoked') {
+  emitToClient(clientId, 'detector:updated', { reason })
+}

@@ -12,6 +12,7 @@ import { forwardToClientWebhook } from '../services/webhookService.js'
 import { createRateLimiterWithKey } from '../lib/rateLimiter.js'
 import { getRequestAuthToken, getRequestIp } from '../middleware/authToken.js'
 import { presentSession } from '../lib/sessionPresentation.js'
+import { emitDetectorHeartbeat } from '../services/notificationService.js'
 
 export const settingsRouter = Router()
 
@@ -308,8 +309,10 @@ settingsRouter.post('/detector/heartbeat', requireMerchant, async (req: Request,
           : {}),
         ...(droppedCount !== null ? { droppedNotifications: droppedCount } : {}),
       },
-      select: { id: true, deviceId: true, lastSeenAt: true },
+      select: MERCHANT_DEVICE_SELECT,
     })
+
+    emitDetectorHeartbeat(client.id, device)
 
     return res.json({ ok: true, device })
   } catch (err: unknown) {

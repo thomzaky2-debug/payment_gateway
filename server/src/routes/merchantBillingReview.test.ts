@@ -106,3 +106,80 @@ test('admin duration edits never restart merchant trials and reassigning a used 
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('enterprise callback endpoint validates input, requires auth, and logs audit entry', async t => {
+  const savedEnv = {
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    SMTP_HOST: process.env.SMTP_HOST,
+    SMTP_USER: process.env.SMTP_USER,
+    SMTP_PASS: process.env.SMTP_PASS,
+  }
+  delete process.env.RESEND_API_KEY
+  delete process.env.SMTP_HOST
+  delete process.env.SMTP_USER
+  delete process.env.SMTP_PASS
+  t.after(() => {
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+
+  mockMethod(t, db.authSession, 'findUnique', async () => ({
+    id: 'session-enterprise',
+    kind: 'MERCHANT',
+    clientId: 'merchant-ent',
+    expiresAt: new Date(Date.now() + 60000),
+    lastSeenAt: new Date(),
+    revokedAt: null,
+  }))
+  mockMethod(t, db.authSession, 'updateMany', async () => ({ count: 1 }))
+  mockMethod(t, db.client, 'findUnique', async () => ({
+    id: 'merchant-ent',
+    businessName: 'Enterprise Shop',
+    email: 'owner@enterprise.test',
+    whatsappNumber: '+201001234567',
+    approvalStatus: 'APPROVED',
+    isActive: true,
+    subscriptionPlan: 'PRO',
+    isFreeTrial: false,
+  }))
+  mockMethod(t, db.publicSiteSettings, 'findUnique', async () => null)
+  const audits: Array<{ action: string; details: string }> = []
+  mockMethod(t, db.auditLog, 'create', async ({ data }: any) => {
+    audits.push(data)
+    return { id: 'audit-1', ...data }
+  })
+
+  const app = express()
+  app.use(express.json())
+  app.use('/subscription', planRouter)
+  const server = app.listen(0, '127.0.0.1')
+  try {
+    await once(server, 'listening')
+    const base = `http://127.0.0.1:${(server.address() as any).port}/subscription`
+    const headers = { Authorization: 'Bearer ims_test-enterprise', 'Content-Type': 'application/json' }
+
+    assert.equal((await fetch(`${base}/enterprise-inquiry`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401)
+    assert.equal((await fetch(`${base}/enterprise-inquiry`, { method: 'POST', headers, body: JSON.stringify({ note: 'x'.repeat(501) }) })).status, 400)
+    assert.equal((await fetch(`${base}/enterprise-inquiry`, { method: 'POST', headers, body: JSON.stringify({ phone: '1'.repeat(33) }) })).status, 400)
+
+    const res = await fetch(`${base}/enterprise-inquiry`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ phone: '+201099998888', note: '50k tx/month, afternoon call' }),
+    })
+    assert.equal(res.status, 200)
+    const body = await res.json() as any
+    assert.equal(body.ok, true)
+    assert.equal(audits.length, 1)
+    assert.equal(audits[0].action, 'ENTERPRISE_CALLBACK_REQUESTED')
+    assert.match(audits[0].details, /Enterprise Shop/)
+    assert.match(audits[0].details, /owner@enterprise\.test/)
+    assert.match(audits[0].details, /\+201099998888/)
+    assert.match(audits[0].details, /50k tx\/month/)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})

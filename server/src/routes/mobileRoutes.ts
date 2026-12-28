@@ -9,6 +9,7 @@ import { getRequestIp } from '../middleware/authToken.js'
 import { createRateLimiterWithKey } from '../lib/rateLimiter.js'
 import { sendInternalError } from '../lib/safeError.js'
 import { decodePaymentCursor, listMobilePayments, MOBILE_PAYMENT_STATUSES } from '../services/mobilePaymentService.js'
+import { emitDetectorUpdated } from '../services/notificationService.js'
 
 export const mobileRouter = Router()
 
@@ -143,6 +144,8 @@ mobileRouter.post('/devices/enroll', requireMerchant, deviceEnrollLimiter, async
       requestIp: getRequestIp(req),
     })
 
+    emitDetectorUpdated(client.id, 'enrolled')
+
     return res.json({
       ok: true,
       deviceId: enrolled.deviceId,
@@ -186,6 +189,8 @@ mobileRouter.delete('/devices/:id', requireMerchant, async (req: Request, res: R
     if (!revoked) {
       return res.status(404).json({ ok: false, error: 'Device not found or not owned by merchant' })
     }
+
+    emitDetectorUpdated(client.id, 'revoked')
 
     return res.json({ ok: true, message: 'Device revoked successfully' })
   } catch (err: unknown) {

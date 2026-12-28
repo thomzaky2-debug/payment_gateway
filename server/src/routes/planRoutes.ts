@@ -3,10 +3,20 @@ import { db } from '../db.js'
 import { toEgpCents } from '../lib/money.js'
 import { requireMerchant } from '../middleware/requireMerchant.js'
 import { sendInternalError } from '../lib/safeError.js'
+import { createRateLimiterWithKey } from '../lib/rateLimiter.js'
+import { sendApplicationEmail } from '../lib/emailDelivery.js'
 import { getBillingHistory, hasUsedTrial } from '../services/billingHistoryService.js'
+import { defaultSiteSettings, escapeHtml, getPublicSiteSettings } from '../services/publicSiteSettings.js'
 
 export const planRouter = Router()
 export const planCatalogRouter = Router()
+
+const enterpriseInquiryLimiter = createRateLimiterWithKey(
+  15 * 60 * 1000,
+  3,
+  'Too many callback requests. Please wait a few minutes or contact support directly.',
+  (req) => `enterprise-inquiry:${(req as any).client?.id || 'unknown'}`
+)
 
 class PlanRequestError extends Error {
   status = 400
@@ -392,5 +402,106 @@ planRouter.get('/status/:sessionId', requireMerchant, async (req: Request, res: 
     })
   } catch (err: unknown) {
     return sendInternalError(res, err, 'Failed to check subscription status')
+  }
+})
+
+// ─── Enterprise Plan Callback Request ───────────────────────────────
+
+planRouter.post('/enterprise-inquiry', requireMerchant, enterpriseInquiryLimiter, async (req: Request, res: Response) => {
+  try {
+    const client = (req as unknown as { client: any }).client
+    const { phone, note } = req.body ?? {}
+
+    if (phone !== undefined && phone !== null && typeof phone !== 'string') {
+      return res.status(400).json({ ok: false, error: 'Phone number must be text.' })
+    }
+    if (note !== undefined && note !== null && typeof note !== 'string') {
+      return res.status(400).json({ ok: false, error: 'Note must be text.' })
+    }
+
+    const cleanPhone = (typeof phone === 'string' ? phone : (client.whatsappNumber || '')).trim()
+    const cleanNote = (typeof note === 'string' ? note : '').trim()
+
+    if (cleanPhone.length > 32) {
+      return res.status(400).json({ ok: false, error: 'Phone number must be 32 characters or fewer.' })
+    }
+    if (cleanNote.length > 500) {
+      return res.status(400).json({ ok: false, error: 'Note must be 500 characters or fewer.' })
+    }
+
+    const settings = await getPublicSiteSettings().catch(() => ({ ...defaultSiteSettings }))
+    const businessName = String(client.businessName || 'Unknown Merchant')
+    const merchantEmail = String(client.email || 'Unknown Email')
+    const currentPlan = String(client.subscriptionPlan || 'N/A')
+
+    const detailParts = [
+      `Merchant: ${businessName} (${merchantEmail})`,
+      `Client ID: ${client.id}`,
+      `Plan: ${currentPlan}`,
+      ...(cleanPhone ? [`Phone: ${cleanPhone}`] : []),
+      ...(cleanNote ? [`Note: ${cleanNote}`] : []),
+    ]
+
+    await db.auditLog.create({
+      data: {
+        action: 'ENTERPRISE_CALLBACK_REQUESTED',
+        details: detailParts.join(' | '),
+      },
+    })
+
+    const subject = `Enterprise Callback Request — ${businessName}`
+    const text = [
+      'A merchant requested an Enterprise Plan callback.',
+      '',
+      `Business: ${businessName}`,
+      `Email: ${merchantEmail}`,
+      `Client ID: ${client.id}`,
+      `Current Plan: ${currentPlan}`,
+      ...(cleanPhone ? [`Phone / WhatsApp: ${cleanPhone}`] : []),
+      ...(cleanNote ? [`Note: ${cleanNote}`] : []),
+    ].join('\n')
+
+    const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:24px 16px;background-color:#f8fafc;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+    <tr>
+      <td style="padding:24px 28px;">
+        <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#d97706;">NilePay Enterprise</p>
+        <h1 style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700;color:#0f172a;">Enterprise Callback Request</h1>
+        <table role="presentation" width="100%" cellpadding="6" cellspacing="0" border="0" style="font-size:14px;color:#334155;border-collapse:collapse;">
+          <tr><td style="width:140px;color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9;">Business</td><td style="border-bottom:1px solid #f1f5f9;">${escapeHtml(businessName)}</td></tr>
+          <tr><td style="color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9;">Email</td><td style="border-bottom:1px solid #f1f5f9;">${escapeHtml(merchantEmail)}</td></tr>
+          <tr><td style="color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9;">Client ID</td><td style="font-family:monospace;border-bottom:1px solid #f1f5f9;">${escapeHtml(String(client.id))}</td></tr>
+          <tr><td style="color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9;">Current Plan</td><td style="border-bottom:1px solid #f1f5f9;">${escapeHtml(currentPlan)}</td></tr>
+          ${cleanPhone ? `<tr><td style="color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9;">Phone / WhatsApp</td><td style="font-family:monospace;border-bottom:1px solid #f1f5f9;">${escapeHtml(cleanPhone)}</td></tr>` : ''}
+          ${cleanNote ? `<tr><td style="color:#64748b;font-weight:600;">Note</td><td>${escapeHtml(cleanNote)}</td></tr>` : ''}
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+
+    let emailSent = false
+    try {
+      emailSent = await sendApplicationEmail({
+        to: settings.supportEmail,
+        subject,
+        html,
+        text,
+      })
+    } catch (emailErr) {
+      console.warn('[enterprise-inquiry] Support email failed after audit log persisted:', emailErr)
+    }
+
+    return res.json({
+      ok: true,
+      emailSent,
+      message: 'Callback request submitted. Our team will reach out shortly.',
+    })
+  } catch (err: unknown) {
+    return sendInternalError(res, err, 'Failed to submit callback request')
   }
 })

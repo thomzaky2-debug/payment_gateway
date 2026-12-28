@@ -61,7 +61,17 @@ export function BillingPage({ showToast }: BillingPageProps) {
   const [subscribingPlan, setSubscribingPlan] = useState<string | null>(null);
   const [checkoutModal, setCheckoutModal] = useState<any>(null);
   const [showContactModal, setShowContactModal] = useState<boolean>(false);
+  const [callbackPhone, setCallbackPhone] = useState<string>('');
+  const [callbackNote, setCallbackNote] = useState<string>('');
+  const [requestingCallback, setRequestingCallback] = useState<boolean>(false);
   const [publicSupport, setPublicSupport] = useState<PublicSiteContent>(DEFAULT_PUBLIC_SUPPORT);
+
+  useEffect(() => {
+    if (showContactModal) {
+      setCallbackPhone(client?.whatsappNumber || '');
+      setCallbackNote('');
+    }
+  }, [showContactModal, client?.whatsappNumber]);
 
   useEffect(() => {
     let active = true;
@@ -2365,17 +2375,96 @@ export function BillingPage({ showToast }: BillingPageProps) {
                   )}
                 </div>
 
+                <div
+                  style={{
+                    marginBottom: '14px',
+                    padding: '12px 13px',
+                    borderRadius: '13px',
+                    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.7)' : '#f8fafc',
+                    border: isDark ? '1px solid rgba(71, 85, 105, 0.45)' : '1px solid #e2e8f0',
+                    display: 'grid',
+                    gap: '9px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b' }}>
+                    {isRtl ? 'بيانات طلب الاتصال (اختياري)' : 'Callback Details (Optional)'}
+                  </div>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    maxLength={32}
+                    value={callbackPhone}
+                    onChange={(e) => setCallbackPhone(e.target.value)}
+                    placeholder={isRtl ? 'رقم الهاتف أو واتساب، مثال: +2010...' : 'Phone / WhatsApp, e.g. +2010...'}
+                    style={{
+                      width: '100%',
+                      padding: '9px 11px',
+                      borderRadius: '9px',
+                      border: isDark ? '1px solid rgba(71, 85, 105, 0.65)' : '1px solid #cbd5e1',
+                      backgroundColor: isDark ? '#0b1220' : '#ffffff',
+                      color: isDark ? '#f8fafc' : '#0f172a',
+                      fontSize: '12.5px',
+                      fontFamily: "'JetBrains Mono', monospace",
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={callbackNote}
+                    onChange={(e) => setCallbackNote(e.target.value)}
+                    placeholder={isRtl ? 'اختياري: حجم العمليات الشهري أو الوقت المناسب للاتصال' : 'Optional: expected monthly volume or preferred time'}
+                    style={{
+                      width: '100%',
+                      padding: '9px 11px',
+                      borderRadius: '9px',
+                      border: isDark ? '1px solid rgba(71, 85, 105, 0.65)' : '1px solid #cbd5e1',
+                      backgroundColor: isDark ? '#0b1220' : '#ffffff',
+                      color: isDark ? '#f8fafc' : '#0f172a',
+                      fontSize: '12.5px',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowContactModal(false);
-                    if (showToast) {
-                      showToast(
-                        'success',
-                        isRtl
-                          ? 'تم تسجيل اهتمامك، سيتواصل معك فريق خدمة العملاء قريباً!'
-                          : 'Inquiry logged! Our Customer Service team will reach out shortly.'
-                      );
+                  disabled={requestingCallback}
+                  onClick={async () => {
+                    setRequestingCallback(true);
+                    try {
+                      const res = await subscriptionApi.requestEnterpriseCallback({
+                        phone: callbackPhone.trim() || undefined,
+                        note: callbackNote.trim() || undefined,
+                      });
+                      if (res?.ok) {
+                        setShowContactModal(false);
+                        setCallbackNote('');
+                        if (showToast) {
+                          showToast(
+                            'success',
+                            isRtl
+                              ? 'تم إرسال طلب الاتصال بنجاح! تم إخطار فريق خدمة العملاء وسيتواصلون معك قريباً.'
+                              : 'Callback request sent! Our team has been notified and will reach out shortly.'
+                          );
+                        }
+                      } else if (showToast) {
+                        showToast(
+                          'error',
+                          res?.error || (isRtl ? 'تعذّر إرسال طلب الاتصال.' : 'Could not submit callback request.')
+                        );
+                      }
+                    } catch (err: any) {
+                      if (showToast) {
+                        showToast(
+                          'error',
+                          err?.response?.data?.error || (isRtl ? 'تعذّر إرسال طلب الاتصال. يرجى المحاولة لاحقاً.' : 'Could not submit callback request. Please try again.')
+                        );
+                      }
+                    } finally {
+                      setRequestingCallback(false);
                     }
                   }}
                   style={{
@@ -2387,11 +2476,21 @@ export function BillingPage({ showToast }: BillingPageProps) {
                     borderRadius: '12px',
                     fontWeight: 700,
                     fontSize: '14px',
-                    cursor: 'pointer',
+                    cursor: requestingCallback ? 'wait' : 'pointer',
+                    opacity: requestingCallback ? 0.78 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
                     boxShadow: '0 6px 16px rgba(217, 119, 6, 0.3)',
                   }}
                 >
-                  {isRtl ? 'تسجيل طلب اتصال من خدمة العملاء' : 'Request Customer Service Callback'}
+                  {requestingCallback && <RefreshCw size={15} className="animate-spin" />}
+                  <span>
+                    {requestingCallback
+                      ? (isRtl ? 'جارٍ إرسال الطلب…' : 'Sending request…')
+                      : (isRtl ? 'تسجيل طلب اتصال من خدمة العملاء' : 'Request Customer Service Callback')}
+                  </span>
                 </button>
 
                 <div
