@@ -24,7 +24,7 @@ import {
   ChevronRight,
   Headphones,
   MessageSquare,
-  Phone,
+  Facebook,
   Mail,
   Package,
   TrendingUp,
@@ -33,10 +33,19 @@ import {
   ChevronDown,
   Plus,
 } from 'lucide-react';
-import { plansApi, subscriptionApi, authApi, bundlesApi } from '../services/api';
+import { plansApi, subscriptionApi, authApi, bundlesApi, getPublicSiteContent, type PublicSiteContent } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { BRAND } from '../theme/brand';
+
+const DEFAULT_PUBLIC_SUPPORT: PublicSiteContent = {
+  operatorName: 'Premium Service',
+  supportEmail: 'nilepay.customers@gmail.com',
+  whatsappNumber: '+201114671033',
+  facebookName: 'NilePay',
+  facebookUrl: 'https://www.facebook.com/share/19n4Woi3U9',
+  privacyText: '',
+};
 
 interface BillingPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -52,6 +61,19 @@ export function BillingPage({ showToast }: BillingPageProps) {
   const [subscribingPlan, setSubscribingPlan] = useState<string | null>(null);
   const [checkoutModal, setCheckoutModal] = useState<any>(null);
   const [showContactModal, setShowContactModal] = useState<boolean>(false);
+  const [publicSupport, setPublicSupport] = useState<PublicSiteContent>(DEFAULT_PUBLIC_SUPPORT);
+
+  useEffect(() => {
+    let active = true;
+    getPublicSiteContent()
+      .then((data) => {
+        if (active && data) setPublicSupport(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Escape closes the open panel/modal.
   useEffect(() => {
@@ -2099,162 +2121,311 @@ export function BillingPage({ showToast }: BillingPageProps) {
           }}
           onClick={() => setShowContactModal(false)}
         >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '480px',
-              backgroundColor: isDark ? '#111827' : 'white',
-              borderRadius: '24px',
-              padding: '28px',
-              border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
-              textAlign: isRtl ? 'right' : 'left',
-              position: 'relative',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div
-                  style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '12px',
-                    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#f59e0b',
-                  }}
-                >
-                  <Headphones size={22} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: isDark ? '#ffffff' : '#0f172a' }}>
-                    {isRtl ? 'خدمة عملاء باقة المؤسسات' : 'Enterprise Customer Service'}
-                  </h3>
-                  <p style={{ fontSize: '12px', color: isDark ? '#94a3b8' : '#64748b', margin: 0 }}>
-                    {isRtl ? 'باقة مخصصة بحجم غير محدود وأولوية قصوى' : 'Custom Volume & Dedicated Account Management'}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowContactModal(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: isDark ? '#94a3b8' : '#64748b',
-                  cursor: 'pointer',
-                  padding: '4px',
-                }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <p style={{ fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155', lineHeight: 1.5, marginBottom: '20px' }}>
-              {isRtl
-                ? 'باقة المؤسسات (Enterprise) مصممة للعمليات الضخمة وتحتوي على مدير حساب مباشر واتفاقية مستوى خدمة مخصصة (SLA). تواصل مباشرة مع فريق خدمة العملاء لتفعيل باقتك فوراً:'
-                : 'The Enterprise plan is tailored for high transaction volumes with dedicated account management and custom SLAs. Connect directly with our team:'}
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-              {/* WhatsApp VIP */}
-              <a
-                href="https://wa.me/201000000000?text=Hello%20InstaPay%20Team%2C%20I%20would%20like%20to%20inquire%20about%20the%20Enterprise%20Plan."
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  borderRadius: '12px',
-                  backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                  border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
-                  color: BRAND.accent,
-                  textDecoration: 'none',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <MessageSquare size={18} />
-                  <span>{isRtl ? 'محادثة فورية عبر واتساب (VIP)' : 'Instant Chat on WhatsApp (VIP)'}</span>
-                </div>
-                <ExternalLink size={15} />
-              </a>
-
-              {/* Email Support */}
-              <a
-                href="mailto:support@instapay-gateway.local?subject=Enterprise%20Plan%20Inquiry"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  borderRadius: '12px',
-                  backgroundColor: isDark ? 'rgba(56, 189, 248, 0.12)' : '#eff6ff',
-                  border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bfdbfe',
-                  color: isDark ? '#38bdf8' : '#0284c7',
-                  textDecoration: 'none',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Mail size={18} />
-                  <span>{isRtl ? 'البريد الإلكتروني لخدمة العملاء' : 'Email Customer Service'}</span>
-                </div>
-                <ExternalLink size={15} />
-              </a>
-
-              {/* Phone Line */}
+          {(() => {
+            const whatsappDigits = publicSupport.whatsappNumber.replace(/\D/g, '');
+            const whatsappHref = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+              'Hello NilePay Team, I would like to inquire about the Enterprise Plan.'
+            )}`;
+            const emailHref = `mailto:${publicSupport.supportEmail}?subject=${encodeURIComponent(
+              'Enterprise Plan Inquiry'
+            )}`;
+            return (
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '14px 16px',
-                  borderRadius: '12px',
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#f8fafc',
-                  border: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #e2e8f0',
-                  color: isDark ? '#f8fafc' : '#1e293b',
-                  fontSize: '13px',
+                  width: '100%',
+                  maxWidth: '480px',
+                  backgroundColor: isDark ? '#111827' : '#ffffff',
+                  borderRadius: '24px',
+                  padding: '26px',
+                  border: isDark ? '1px solid rgba(245, 158, 11, 0.32)' : '1px solid #fde68a',
+                  boxShadow: isDark
+                    ? '0 25px 50px -12px rgba(0, 0, 0, 0.55)'
+                    : '0 25px 50px -12px rgba(15, 23, 42, 0.18)',
+                  textAlign: isRtl ? 'right' : 'left',
+                  position: 'relative',
                 }}
+                onClick={(e) => e.stopPropagation()}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Phone size={18} color="#f59e0b" />
-                  <span>{isRtl ? 'الخط الساخن المباشر للمبيعات:' : 'Direct Sales Hotline:'}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: '44px',
+                        height: '44px',
+                        borderRadius: '13px',
+                        background: isDark
+                          ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.12))'
+                          : 'linear-gradient(135deg, #fef3c7, #fde68a)',
+                        border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fcd34d',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#f59e0b',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Headphones size={22} />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: isDark ? '#ffffff' : '#0f172a' }}>
+                        {isRtl ? 'خدمة عملاء باقة المؤسسات' : 'Enterprise Customer Service'}
+                      </h3>
+                      <p style={{ fontSize: '12px', color: isDark ? '#94a3b8' : '#64748b', margin: '2px 0 0 0' }}>
+                        {isRtl ? 'باقة مخصصة بحجم غير محدود وأولوية قصوى' : 'Custom Volume & Dedicated Account Management'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={isRtl ? 'إغلاق' : 'Close'}
+                    onClick={() => setShowContactModal(false)}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '9px',
+                      border: isDark ? '1px solid rgba(148, 163, 184, 0.2)' : '1px solid #e2e8f0',
+                      backgroundColor: isDark ? 'rgba(30, 41, 59, 0.7)' : '#f8fafc',
+                      color: isDark ? '#94a3b8' : '#64748b',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
-                <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#f59e0b' }}>
-                  +20 (0) 100 000 0000
-                </span>
-              </div>
-            </div>
 
-            <button
-              onClick={() => {
-                setShowContactModal(false);
-                if (showToast) {
-                  showToast('success', isRtl ? 'تم تسجيل اهتمامك، سيتواصل معك فريق خدمة العملاء قريباً!' : 'Inquiry logged! Our Customer Service team will reach out shortly.');
-                }
-              }}
-              style={{
-                width: '100%',
-                padding: '12px',
-                backgroundColor: '#d97706',
-                color: 'white',
-                border: 'none',
-                borderRadius: '12px',
-                fontWeight: 700,
-                fontSize: '14px',
-                cursor: 'pointer',
-              }}
-            >
-              {isRtl ? 'تسجيل طلب اتصال من خدمة العملاء' : 'Request Customer Service Callback'}
-            </button>
-          </div>
+                <p style={{ fontSize: '13px', color: isDark ? '#cbd5e1' : '#334155', lineHeight: 1.55, margin: '0 0 18px 0' }}>
+                  {isRtl
+                    ? 'باقة المؤسسات (Enterprise) مصممة للعمليات الضخمة وتحتوي على مدير حساب مباشر واتفاقية مستوى خدمة مخصصة (SLA). تواصل مباشرة مع فريقنا عبر القنوات الرسمية:'
+                    : 'The Enterprise plan is tailored for high transaction volumes with dedicated account management and custom SLAs. Connect directly with our team:'}
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
+                  {/* WhatsApp VIP */}
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      padding: '13px 15px',
+                      borderRadius: '14px',
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.11)' : '#ecfdf5',
+                      border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #a7f3d0',
+                      color: isDark ? '#34d399' : '#047857',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '10px',
+                          backgroundColor: isDark ? 'rgba(16, 185, 129, 0.18)' : '#d1fae5',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <MessageSquare size={18} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '13.5px', lineHeight: 1.3 }}>
+                          {isRtl ? 'محادثة فورية عبر واتساب (VIP)' : 'Instant Chat on WhatsApp (VIP)'}
+                        </div>
+                        <div
+                          dir="ltr"
+                          style={{
+                            fontSize: '12px',
+                            fontFamily: "'JetBrains Mono', monospace",
+                            color: isDark ? 'rgba(167, 243, 208, 0.85)' : '#065f46',
+                            marginTop: '2px',
+                            unicodeBidi: 'isolate',
+                          }}
+                        >
+                          {publicSupport.whatsappNumber}
+                        </div>
+                      </div>
+                    </div>
+                    <ExternalLink size={15} style={{ flexShrink: 0 }} />
+                  </a>
+
+                  {/* Email Support */}
+                  <a
+                    href={emailHref}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      padding: '13px 15px',
+                      borderRadius: '14px',
+                      backgroundColor: isDark ? 'rgba(56, 189, 248, 0.11)' : '#eff6ff',
+                      border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bfdbfe',
+                      color: isDark ? '#38bdf8' : '#0284c7',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '10px',
+                          backgroundColor: isDark ? 'rgba(56, 189, 248, 0.18)' : '#dbeafe',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Mail size={18} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '13.5px', lineHeight: 1.3 }}>
+                          {isRtl ? 'البريد الإلكتروني لخدمة العملاء' : 'Email Customer Service'}
+                        </div>
+                        <div
+                          dir="ltr"
+                          style={{
+                            fontSize: '12px',
+                            fontFamily: "'JetBrains Mono', monospace",
+                            color: isDark ? 'rgba(186, 230, 253, 0.85)' : '#0369a1',
+                            marginTop: '2px',
+                            overflowWrap: 'anywhere',
+                            unicodeBidi: 'isolate',
+                          }}
+                        >
+                          {publicSupport.supportEmail}
+                        </div>
+                      </div>
+                    </div>
+                    <ExternalLink size={15} style={{ flexShrink: 0 }} />
+                  </a>
+
+                  {/* Facebook Page */}
+                  {publicSupport.facebookUrl && (
+                    <a
+                      href={publicSupport.facebookUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        padding: '13px 15px',
+                        borderRadius: '14px',
+                        backgroundColor: isDark ? 'rgba(99, 102, 241, 0.11)' : '#eef2ff',
+                        border: isDark ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid #c7d2fe',
+                        color: isDark ? '#a5b4fc' : '#4338ca',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                        <div
+                          style={{
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '10px',
+                            backgroundColor: isDark ? 'rgba(99, 102, 241, 0.18)' : '#e0e7ff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Facebook size={18} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '13.5px', lineHeight: 1.3 }}>
+                            {isRtl ? 'صفحة فيسبوك الرسمية' : 'Official Facebook Page'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              color: isDark ? 'rgba(199, 210, 254, 0.85)' : '#4f46e5',
+                              marginTop: '2px',
+                            }}
+                          >
+                            {publicSupport.facebookName}
+                          </div>
+                        </div>
+                      </div>
+                      <ExternalLink size={15} style={{ flexShrink: 0 }} />
+                    </a>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowContactModal(false);
+                    if (showToast) {
+                      showToast(
+                        'success',
+                        isRtl
+                          ? 'تم تسجيل اهتمامك، سيتواصل معك فريق خدمة العملاء قريباً!'
+                          : 'Inquiry logged! Our Customer Service team will reach out shortly.'
+                      );
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '13px 16px',
+                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '12px',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                    cursor: 'pointer',
+                    boxShadow: '0 6px 16px rgba(217, 119, 6, 0.3)',
+                  }}
+                >
+                  {isRtl ? 'تسجيل طلب اتصال من خدمة العملاء' : 'Request Customer Service Callback'}
+                </button>
+
+                <div
+                  style={{
+                    marginTop: '14px',
+                    paddingTop: '12px',
+                    borderTop: isDark ? '1px solid rgba(51, 65, 85, 0.5)' : '1px solid #e2e8f0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                    fontSize: '11.5px',
+                    color: isDark ? '#94a3b8' : '#64748b',
+                  }}
+                >
+                  <span>
+                    {isRtl ? `بإدارة ${publicSupport.operatorName}` : `Operated by ${publicSupport.operatorName}`}
+                  </span>
+                  <a
+                    href="#support/"
+                    onClick={() => setShowContactModal(false)}
+                    style={{
+                      color: isDark ? '#38bdf8' : '#0284c7',
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    {isRtl ? 'جميع قنوات الدعم' : 'All support channels'}
+                  </a>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>
