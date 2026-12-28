@@ -5,9 +5,12 @@ import { sendInternalError } from '../lib/safeError.js'
 import {
   createCustomerSubscriptionPlan,
   createCustomerSubscription,
+  generateInvoiceForSubscription,
   sendInvoiceReminder,
   getSubscriptionStats,
 } from '../services/subscriptionService.js'
+import { toEgpCents } from '../lib/money.js'
+import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
 import { runSubscriptionSchedulerCycle } from '../workers/subscriptionSchedulerWorker.js'
 
 export const subscriptionRouter = Router()
@@ -154,6 +157,20 @@ subscriptionRouter.get('/', async (req: Request, res: Response) => {
         include: {
           plan: true,
           _count: { select: { invoices: true } },
+          invoices: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              invoiceNumber: true,
+              status: true,
+              sessionId: true,
+              checkoutUrl: true,
+              amountEgp: true,
+              dueDate: true,
+              transaction: { select: { paymentMethod: true, allowPaymentChoice: true, sessionId: true } },
+            },
+          },
         },
       }),
     ])
@@ -195,6 +212,9 @@ subscriptionRouter.get('/:id', async (req: Request, res: Response) => {
         invoices: {
           orderBy: { createdAt: 'desc' },
           take: 50,
+          include: {
+            transaction: { select: { paymentMethod: true, allowPaymentChoice: true, sessionId: true } },
+          },
         },
       },
     })
@@ -206,6 +226,123 @@ subscriptionRouter.get('/:id', async (req: Request, res: Response) => {
     return res.json({ ok: true, subscription })
   } catch (err) {
     return sendInternalError(res, err, 'Failed to fetch subscription')
+  }
+})
+
+subscriptionRouter.patch('/:id', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const existing = await db.customerSubscription.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!existing) {
+      return res.status(404).json({ ok: false, error: 'Subscription not found' })
+    }
+
+    const body = req.body || {}
+    const updateData: any = {}
+
+    if (body.customerName !== undefined) {
+      const cleanName = String(body.customerName || '').trim()
+      if (!cleanName) return res.status(400).json({ ok: false, error: 'Customer name is required' })
+      updateData.customerName = cleanName
+    }
+    if (body.customerEmail !== undefined) {
+      const cleanEmail = String(body.customerEmail || '').toLowerCase().trim()
+      if (!cleanEmail || !cleanEmail.includes('@')) return res.status(400).json({ ok: false, error: 'Valid customer email is required' })
+      updateData.customerEmail = cleanEmail
+    }
+    if (body.customerPhone !== undefined) {
+      const cleanPhone = body.customerPhone ? String(body.customerPhone).trim() : ''
+      if (cleanPhone && body.paymentMethod === 'VODAFONE_CASH' && !normalizeEgyptMobile(cleanPhone)) {
+        return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile number for Vodafone Cash.' })
+      }
+      updateData.customerPhone = cleanPhone || null
+    }
+    if (body.senderHandle !== undefined) {
+      updateData.senderHandle = body.senderHandle ? String(body.senderHandle).trim() : null
+    }
+    if (body.description !== undefined) {
+      updateData.description = body.description ? String(body.description).trim() : null
+    }
+    if (body.amountEgp !== undefined) {
+      const cleanAmount = Math.round(Number(body.amountEgp) * 100) / 100
+      if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+        return res.status(400).json({ ok: false, error: 'Amount must be a positive number of EGP' })
+      }
+      updateData.amountEgp = cleanAmount
+      updateData.amountCents = toEgpCents(cleanAmount)
+    }
+    if (body.billingInterval !== undefined) {
+      const interval = String(body.billingInterval || '').toUpperCase()
+      if (!['MONTHLY', 'WEEKLY', 'DAILY', 'YEARLY', 'CUSTOM_DAYS'].includes(interval)) {
+        return res.status(400).json({ ok: false, error: 'Invalid billing interval' })
+      }
+      updateData.billingInterval = interval
+    }
+    if (body.intervalDays !== undefined) {
+      const days = Math.trunc(Number(body.intervalDays))
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        return res.status(400).json({ ok: false, error: 'Interval days must be between 1 and 365' })
+      }
+      updateData.intervalDays = days
+    }
+    if (body.reminderDaysBefore !== undefined) {
+      const days = Math.trunc(Number(body.reminderDaysBefore))
+      if (!Number.isFinite(days) || days < 0 || days > 30) {
+        return res.status(400).json({ ok: false, error: 'Reminder days must be between 0 and 30' })
+      }
+      updateData.reminderDaysBefore = days
+    }
+    if (body.paymentMethod !== undefined) {
+      const method = String(body.paymentMethod || '').trim().toUpperCase()
+      if (!['CUSTOMER_CHOICE', 'INSTAPAY', 'VODAFONE_CASH'].includes(method)) {
+        return res.status(400).json({ ok: false, error: 'Invalid payment method' })
+      }
+      if (method === 'VODAFONE_CASH' && !client.vodafoneCashNumber) {
+        return res.status(400).json({ ok: false, error: 'Configure your Vodafone Cash wallet in Settings first.' })
+      }
+      if (method === 'VODAFONE_CASH') {
+        const phoneToCheck = updateData.customerPhone ?? existing.customerPhone
+        if (phoneToCheck && !normalizeEgyptMobile(phoneToCheck)) {
+          return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile number for Vodafone Cash.' })
+        }
+      }
+      const existingMeta = existing.metadata && typeof existing.metadata === 'object' ? (existing.metadata as Record<string, unknown>) : {}
+      updateData.metadata = { ...existingMeta, paymentMethod: method }
+    }
+
+    const updated = await db.customerSubscription.update({
+      where: { id },
+      data: updateData,
+      include: { plan: true, _count: { select: { invoices: true } } },
+    })
+
+    return res.json({ ok: true, subscription: updated })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to update subscription')
+  }
+})
+
+subscriptionRouter.post('/:id/invoice', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const existing = await db.customerSubscription.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!existing) {
+      return res.status(404).json({ ok: false, error: 'Subscription not found' })
+    }
+    if (existing.status !== 'ACTIVE' && existing.status !== 'PAST_DUE') {
+      return res.status(400).json({ ok: false, error: `Cannot generate invoice for ${existing.status} subscription` })
+    }
+
+    const result = await generateInvoiceForSubscription(existing.id, new Date())
+    return res.status(201).json({ ok: true, ...result })
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err.message || 'Failed to generate invoice' })
   }
 })
 
@@ -354,6 +491,89 @@ subscriptionRouter.get('/invoices/:id', async (req: Request, res: Response) => {
     return res.json({ ok: true, invoice })
   } catch (err) {
     return sendInternalError(res, err, 'Failed to fetch invoice')
+  }
+})
+
+subscriptionRouter.post('/invoices/:id/mark-paid', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const invoice = await db.customerInvoice.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!invoice) {
+      return res.status(404).json({ ok: false, error: 'Invoice not found' })
+    }
+    if (invoice.status !== 'PENDING' && invoice.status !== 'OVERDUE') {
+      return res.status(400).json({ ok: false, error: `Cannot mark ${invoice.status} invoice as paid` })
+    }
+
+    const now = new Date()
+    const updated = await db.$transaction(async (tx) => {
+      const inv = await tx.customerInvoice.update({
+        where: { id: invoice.id },
+        data: { status: 'PAID', paidAt: now },
+        include: { subscription: true, transaction: true },
+      })
+      if (invoice.transactionId) {
+        await tx.transaction.updateMany({
+          where: { id: invoice.transactionId, clientId: client.id, status: 'PENDING' },
+          data: {
+            status: 'CONFIRMED',
+            detectedAt: now,
+            detectedAmountEgp: invoice.amountEgp,
+            detectedAmountCents: invoice.amountCents,
+            detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID',
+          },
+        })
+      }
+      if (invoice.subscriptionId) {
+        await tx.customerSubscription.updateMany({
+          where: { id: invoice.subscriptionId, clientId: client.id, status: 'PAST_DUE' },
+          data: { status: 'ACTIVE' },
+        })
+      }
+      return inv
+    })
+
+    return res.json({ ok: true, invoice: updated })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to mark invoice as paid')
+  }
+})
+
+subscriptionRouter.post('/invoices/:id/cancel', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const invoice = await db.customerInvoice.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!invoice) {
+      return res.status(404).json({ ok: false, error: 'Invoice not found' })
+    }
+    if (invoice.status !== 'PENDING' && invoice.status !== 'OVERDUE') {
+      return res.status(400).json({ ok: false, error: `Cannot cancel ${invoice.status} invoice` })
+    }
+
+    const updated = await db.$transaction(async (tx) => {
+      const inv = await tx.customerInvoice.update({
+        where: { id: invoice.id },
+        data: { status: 'CANCELLED' },
+        include: { subscription: true, transaction: true },
+      })
+      if (invoice.transactionId) {
+        await tx.transaction.updateMany({
+          where: { id: invoice.transactionId, clientId: client.id, status: 'PENDING' },
+          data: { status: 'REJECTED' },
+        })
+      }
+      return inv
+    })
+
+    return res.json({ ok: true, invoice: updated })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to cancel invoice')
   }
 })
 

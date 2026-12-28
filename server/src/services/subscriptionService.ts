@@ -2,6 +2,8 @@ import crypto from 'crypto'
 import { db } from '../db.js'
 import { toEgpCents } from '../lib/money.js'
 import { parseInstaPayPaymentLink } from '../lib/instapayPaymentLink.js'
+import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
+import { parseVodafoneCashPaymentLink } from '../lib/vodafoneCashPaymentLink.js'
 import { sendApplicationEmail } from '../lib/emailDelivery.js'
 import {
   renderInvoiceEmail,
@@ -85,10 +87,12 @@ export async function createCustomerSubscription(
     customerEmail: string
     customerPhone?: string
     senderHandle?: string
+    paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
     planId?: string
     amountEgp?: number
     billingInterval?: string
     intervalDays?: number
+    reminderDaysBefore?: number
     description?: string
     firstBillingDate?: Date | string
     generateFirstInvoiceNow?: boolean
@@ -104,6 +108,22 @@ export async function createCustomerSubscription(
   }
   if (!cleanName) {
     throw new Error('Customer name is required')
+  }
+
+  const requestedMethod = String(data.paymentMethod || '').trim().toUpperCase()
+  let resolvedMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
+  if (requestedMethod === 'VODAFONE_CASH') {
+    if (!client.vodafoneCashNumber) {
+      throw new Error('Configure your Vodafone Cash wallet in Settings before creating Vodafone Cash subscriptions.')
+    }
+    if (data.customerPhone && String(data.customerPhone).trim() && !normalizeEgyptMobile(data.customerPhone)) {
+      throw new Error('Enter a valid Egyptian mobile number for Vodafone Cash.')
+    }
+    resolvedMethod = 'VODAFONE_CASH'
+  } else if (requestedMethod === 'INSTAPAY') {
+    resolvedMethod = 'INSTAPAY'
+  } else {
+    resolvedMethod = client.vodafoneCashNumber ? 'CUSTOMER_CHOICE' : 'INSTAPAY'
   }
 
   let finalAmountEgp = 0
@@ -128,6 +148,8 @@ export async function createCustomerSubscription(
   }
 
   const amountCents = toEgpCents(finalAmountEgp)
+  const rawReminder = data.reminderDaysBefore !== undefined ? Number(data.reminderDaysBefore) : 2
+  const reminderDaysBefore = Number.isFinite(rawReminder) ? Math.min(30, Math.max(0, Math.trunc(rawReminder))) : 2
   const now = new Date()
   const startDate = data.firstBillingDate ? new Date(data.firstBillingDate) : now
   const nextBillingAt = data.generateFirstInvoiceNow ? now : startDate
@@ -146,12 +168,16 @@ export async function createCustomerSubscription(
       currency: 'EGP',
       billingInterval: finalBillingInterval,
       intervalDays: finalIntervalDays,
+      reminderDaysBefore,
       status: 'ACTIVE',
       currentPeriodStart: startDate,
       currentPeriodEnd: periodEnd,
       nextBillingAt,
       description: data.description ? String(data.description).trim() : null,
-      metadata: data.metadata || null,
+      metadata: {
+        ...(data.metadata && typeof data.metadata === 'object' ? data.metadata : {}),
+        paymentMethod: resolvedMethod,
+      },
     },
     include: { plan: true },
   })
@@ -194,19 +220,71 @@ export async function generateInvoiceForSubscription(
       }
     }
 
-    // 1. Create checkout Transaction for this invoice
+    // 1. Create checkout Transaction for this invoice respecting payment method preference
+    const storedMethod = String((sub.metadata as any)?.paymentMethod || '').trim().toUpperCase()
+    const preferredMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' =
+      storedMethod === 'VODAFONE_CASH' || storedMethod === 'INSTAPAY' || storedMethod === 'CUSTOMER_CHOICE'
+        ? (storedMethod as 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH')
+        : (client.vodafoneCashNumber ? 'CUSTOMER_CHOICE' : 'INSTAPAY')
+
+    let txData: {
+      paymentMethod: 'INSTAPAY' | 'VODAFONE_CASH'
+      paymentMethodSelectedAt?: Date
+      allowPaymentChoice: boolean
+      senderHandle: string
+      recipientHandle: string
+      deepLinkUrl: string
+    }
+
+    if (preferredMethod === 'VODAFONE_CASH' && client.vodafoneCashNumber) {
+      const senderPhone = normalizeEgyptMobile(sub.customerPhone || sub.senderHandle)
+      const vfLink = parseVodafoneCashPaymentLink(client.vodafoneCashPaymentUrl) ?? ''
+      if (senderPhone) {
+        txData = {
+          paymentMethod: 'VODAFONE_CASH',
+          paymentMethodSelectedAt: now,
+          allowPaymentChoice: false,
+          senderHandle: senderPhone,
+          recipientHandle: client.vodafoneCashNumber,
+          deepLinkUrl: vfLink,
+        }
+      } else {
+        txData = {
+          paymentMethod: 'INSTAPAY',
+          allowPaymentChoice: true,
+          senderHandle: 'pending@instapay',
+          recipientHandle: client.instapayHandle || 'merchant@instapay',
+          deepLinkUrl,
+        }
+      }
+    } else if (preferredMethod === 'CUSTOMER_CHOICE' && client.vodafoneCashNumber) {
+      txData = {
+        paymentMethod: 'INSTAPAY',
+        allowPaymentChoice: true,
+        senderHandle: sub.senderHandle?.trim() || 'pending@instapay',
+        recipientHandle: client.instapayHandle || 'merchant@instapay',
+        deepLinkUrl,
+      }
+    } else {
+      txData = {
+        paymentMethod: 'INSTAPAY',
+        allowPaymentChoice: false,
+        senderHandle: sub.senderHandle?.trim() || 'pending@instapay',
+        recipientHandle: client.instapayHandle || 'merchant@instapay',
+        deepLinkUrl,
+      }
+    }
+
     const transaction = await tx.transaction.create({
       data: {
         clientId: client.id,
-        senderHandle: sub.senderHandle || 'customer@instapay',
-        recipientHandle: client.instapayHandle || 'merchant@instapay',
+        ...txData,
         amountEgp,
         amountCents,
         currency: 'EGP',
         status: 'PENDING',
         purpose: 'CHECKOUT',
         note: `Invoice ${invoiceNumber} - ${sub.description || sub.plan?.name || 'Recurring Subscription'}`,
-        deepLinkUrl,
         deepLinkToken: crypto.randomBytes(16).toString('hex'),
         expiresAt: dueDate,
       },
@@ -294,7 +372,7 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
     include: { client: true, subscription: true },
   })
 
-  if (!invoice || invoice.status !== 'PENDING') {
+  if (!invoice || (invoice.status !== 'PENDING' && invoice.status !== 'OVERDUE')) {
     return false
   }
 
@@ -305,7 +383,7 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
     invoiceNumber: invoice.invoiceNumber,
     amountEgp: invoice.amountEgp,
     dueDate: invoice.dueDate,
-    checkoutUrl: invoice.checkoutUrl || resolveCheckoutUrl(invoice.sessionId || ''),
+    checkoutUrl: invoice.sessionId ? resolveCheckoutUrl(invoice.sessionId) : (invoice.checkoutUrl || ''),
   })
 
   await sendApplicationEmail({
@@ -546,30 +624,46 @@ export async function processPlatformSubscriptionRenewals(now = new Date(), clie
 }
 
 export async function getSubscriptionStats(clientId: string) {
-  const [activeSubscribers, plansCount, invoicesStats, overdueCount] = await Promise.all([
-    db.customerSubscription.count({
-      where: { clientId, status: 'ACTIVE' },
-    }),
-    db.customerSubscriptionPlan.count({
-      where: { clientId, isActive: true },
-    }),
+  const [
+    activeSubscribers,
+    pausedSubscribers,
+    pastDueSubscribers,
+    cancelledSubscribers,
+    plansCount,
+    invoicesStats,
+    paidInvoicesStats,
+    overdueCount,
+  ] = await Promise.all([
+    db.customerSubscription.count({ where: { clientId, status: 'ACTIVE' } }),
+    db.customerSubscription.count({ where: { clientId, status: 'PAUSED' } }),
+    db.customerSubscription.count({ where: { clientId, status: 'PAST_DUE' } }),
+    db.customerSubscription.count({ where: { clientId, status: 'CANCELLED' } }),
+    db.customerSubscriptionPlan.count({ where: { clientId, isActive: true } }),
     db.customerInvoice.aggregate({
       where: { clientId, status: 'PENDING' },
       _sum: { amountEgp: true },
       _count: { _all: true },
     }),
-    db.customerInvoice.count({
-      where: { clientId, status: 'OVERDUE' },
+    db.customerInvoice.aggregate({
+      where: { clientId, status: 'PAID' },
+      _sum: { amountEgp: true },
+      _count: { _all: true },
     }),
+    db.customerInvoice.count({ where: { clientId, status: 'OVERDUE' } }),
   ])
 
-  // Calculate monthly recurring revenue (MRR) from active subscriptions
+  const nowMs = Date.now()
+  const sevenDaysMs = nowMs + 7 * 24 * 60 * 60 * 1000
+
+  // Calculate monthly recurring revenue (MRR) and 7-day forecast from active subscriptions
   const activeSubs = await db.customerSubscription.findMany({
     where: { clientId, status: 'ACTIVE' },
-    select: { amountEgp: true, billingInterval: true, intervalDays: true },
+    select: { amountEgp: true, billingInterval: true, intervalDays: true, nextBillingAt: true },
   })
 
   let mrrEgp = 0
+  let upcoming7DaysCount = 0
+  let upcoming7DaysTotalEgp = 0
   for (const s of activeSubs) {
     const interval = s.billingInterval || 'MONTHLY'
     if (interval === 'MONTHLY') mrrEgp += s.amountEgp
@@ -577,14 +671,35 @@ export async function getSubscriptionStats(clientId: string) {
     else if (interval === 'DAILY') mrrEgp += s.amountEgp * 30
     else if (interval === 'YEARLY') mrrEgp += s.amountEgp / 12
     else if (interval === 'CUSTOM_DAYS') mrrEgp += s.amountEgp * (30 / Math.max(1, s.intervalDays))
+
+    if (s.nextBillingAt) {
+      const nextMs = new Date(s.nextBillingAt).getTime()
+      if (Number.isFinite(nextMs) && nextMs <= sevenDaysMs) {
+        upcoming7DaysCount++
+        upcoming7DaysTotalEgp += s.amountEgp
+      }
+    }
   }
+
+  const paidInvoicesCount = paidInvoicesStats._count._all || 0
+  const pendingInvoicesCount = invoicesStats._count._all || 0
+  const denominator = paidInvoicesCount + pendingInvoicesCount + overdueCount
+  const collectionRatePercent = denominator > 0 ? Math.round((paidInvoicesCount / denominator) * 100) : 100
 
   return {
     activeSubscribers,
+    pausedSubscribers,
+    pastDueSubscribers,
+    cancelledSubscribers,
     plansCount,
     monthlyRecurringRevenueEgp: Math.round(mrrEgp * 100) / 100,
-    pendingInvoicesCount: invoicesStats._count._all || 0,
-    pendingInvoicesTotalEgp: invoicesStats._sum.amountEgp || 0,
+    pendingInvoicesCount,
+    pendingInvoicesTotalEgp: Math.round((invoicesStats._sum.amountEgp || 0) * 100) / 100,
+    paidInvoicesCount,
+    collectedTotalEgp: Math.round((paidInvoicesStats._sum.amountEgp || 0) * 100) / 100,
     overdueInvoicesCount: overdueCount,
+    collectionRatePercent,
+    upcoming7DaysCount,
+    upcoming7DaysTotalEgp: Math.round(upcoming7DaysTotalEgp * 100) / 100,
   }
 }

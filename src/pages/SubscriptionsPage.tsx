@@ -35,11 +35,17 @@ import {
   ArrowLeft,
   FileText,
   UserCheck,
+  MessageSquare,
+  Download,
+  Printer,
+  FilePlus2,
+  Ban,
 } from 'lucide-react';
 import { customerSubscriptionsApi, authApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { BRAND } from '../theme/brand';
 import { useTheme } from '../context/ThemeContext';
+import { PaymentMethodLogo } from '../components/PaymentMethodLogo';
 
 interface SubscriptionsPageProps {
   showToast?: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void;
@@ -87,28 +93,48 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   // Search & Filters
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState('ALL');
+  const [subMethodFilter, setSubMethodFilter] = useState('ALL');
 
   const [invSearch, setInvSearch] = useState('');
   const [invStatusFilter, setInvStatusFilter] = useState('ALL');
+  const [invMethodFilter, setInvMethodFilter] = useState('ALL');
 
   // Modals
   const [showNewSubModal, setShowNewSubModal] = useState(false);
   const [showNewPlanModal, setShowNewPlanModal] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [selectedSubscriber, setSelectedSubscriber] = useState<any>(null);
+  const [subscriberInvoices, setSubscriberInvoices] = useState<any[]>([]);
+  const [loadingSubInvoices, setLoadingSubInvoices] = useState(false);
   const [editingPlan, setEditingPlan] = useState<any>(null);
+  const [editingSubscriber, setEditingSubscriber] = useState<any>(null);
 
   // Form states for New Subscription
   const [subCustomerName, setSubCustomerName] = useState('');
   const [subCustomerEmail, setSubCustomerEmail] = useState('');
   const [subCustomerPhone, setSubCustomerPhone] = useState('');
   const [subSenderHandle, setSubSenderHandle] = useState('');
+  const [subPaymentMethod, setSubPaymentMethod] = useState<'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
   const [subPlanId, setSubPlanId] = useState('');
   const [subCustomAmount, setSubCustomAmount] = useState('');
   const [subInterval, setSubInterval] = useState('MONTHLY');
   const [subIntervalDays, setSubIntervalDays] = useState('30');
+  const [subReminderDays, setSubReminderDays] = useState('2');
+  const [subFirstBillingDate, setSubFirstBillingDate] = useState('');
   const [subDesc, setSubDesc] = useState('');
   const [subGenerateFirstNow, setSubGenerateFirstNow] = useState(true);
+
+  // Form states for Edit Subscriber
+  const [editSubName, setEditSubName] = useState('');
+  const [editSubEmail, setEditSubEmail] = useState('');
+  const [editSubPhone, setEditSubPhone] = useState('');
+  const [editSubSenderHandle, setEditSubSenderHandle] = useState('');
+  const [editSubPaymentMethod, setEditSubPaymentMethod] = useState<'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
+  const [editSubAmount, setEditSubAmount] = useState('');
+  const [editSubInterval, setEditSubInterval] = useState('MONTHLY');
+  const [editSubIntervalDays, setEditSubIntervalDays] = useState('30');
+  const [editSubReminderDays, setEditSubReminderDays] = useState('2');
+  const [editSubDesc, setEditSubDesc] = useState('');
 
   // Form states for New Plan
   const [planName, setPlanName] = useState('');
@@ -130,6 +156,87 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
     if (showToast) showToast('success', isRtl ? 'تم النسخ إلى الحافظة' : 'Copied to clipboard');
+  };
+
+  const hasVodafoneWallet = Boolean(platformClient?.vodafoneCashNumber);
+
+  useEffect(() => {
+    if (showNewSubModal) {
+      setSubPaymentMethod(hasVodafoneWallet ? 'CUSTOMER_CHOICE' : 'INSTAPAY');
+    }
+  }, [showNewSubModal, hasVodafoneWallet]);
+
+  useEffect(() => {
+    if (!selectedSubscriber?.id) {
+      setSubscriberInvoices([]);
+      return;
+    }
+    let active = true;
+    setLoadingSubInvoices(true);
+    setSubscriberInvoices(selectedSubscriber.invoices || []);
+    customerSubscriptionsApi
+      .getSubscription(selectedSubscriber.id)
+      .then((res) => {
+        if (active && res?.ok && res.subscription?.invoices) {
+          setSubscriberInvoices(res.subscription.invoices);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingSubInvoices(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSubscriber?.id]);
+
+  const getInvoiceCheckoutUrl = (inv: any): string | null => {
+    if (!inv) return null;
+    const sessionId = inv.sessionId || inv.transaction?.sessionId;
+    if (sessionId) return `${window.location.origin}/pay/${sessionId}`;
+    return inv.checkoutUrl || null;
+  };
+
+  const getWhatsAppShareUrl = (inv: any, phone?: string | null): string | null => {
+    const url = getInvoiceCheckoutUrl(inv);
+    if (!url) return null;
+    const cleanDigits = String(phone || inv.customerPhone || '').replace(/\D/g, '');
+    const normalizedDigits = cleanDigits.startsWith('01') && cleanDigits.length === 11
+      ? `2${cleanDigits}`
+      : cleanDigits;
+    const msg = isRtl
+      ? `مرحباً ${inv.customerName || ''}،\nفاتورة رقم ${inv.invoiceNumber || ''} بمبلغ ${formatMoney(Number(inv.amountEgp || 0), true)}.\nيمكنك الدفع عبر إنستاباي أو فودافون كاش من الرابط التالي:\n${url}`
+      : `Hello ${inv.customerName || ''},\nYour invoice ${inv.invoiceNumber || ''} for ${formatMoney(Number(inv.amountEgp || 0), false)} is ready.\nPay securely here:\n${url}`;
+    const encoded = encodeURIComponent(msg);
+    return normalizedDigits ? `https://wa.me/${normalizedDigits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+  };
+
+  const renderPaymentMethodBadge = (method?: string | null, allowChoice?: boolean) => {
+    const isBoth = allowChoice || method === 'CUSTOMER_CHOICE';
+    if (isBoth) {
+      return (
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '3px 8px',
+            borderRadius: '999px',
+            fontSize: '11px',
+            fontWeight: 700,
+            backgroundColor: isDark ? 'rgba(56, 189, 248, 0.12)' : '#f0f9ff',
+            border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bae6fd',
+            color: isDark ? '#7dd3fc' : '#0369a1',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <PaymentMethodLogo method="INSTAPAY" size={13} />
+          <PaymentMethodLogo method="VODAFONE_CASH" size={13} />
+          <span>{isRtl ? 'إنستاباي / فودافون كاش' : 'InstaPay / Vodafone Cash'}</span>
+        </span>
+      );
+    }
+    return <PaymentMethodLogo method={method || 'INSTAPAY'} size={13} showLabel asPill isRtl={isRtl} />;
   };
 
   // Theme tokens
@@ -322,10 +429,13 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         customerEmail: subCustomerEmail.trim(),
         customerPhone: subCustomerPhone.trim() || undefined,
         senderHandle: subSenderHandle.trim() || undefined,
+        paymentMethod: subPaymentMethod,
         planId: subPlanId || undefined,
         amountEgp: subCustomAmount ? parseFloat(subCustomAmount) : undefined,
         billingInterval: subInterval,
         intervalDays: parseInt(subIntervalDays, 10) || 30,
+        reminderDaysBefore: Math.min(30, Math.max(0, parseInt(subReminderDays, 10) || 0)),
+        firstBillingDate: !subGenerateFirstNow && subFirstBillingDate ? subFirstBillingDate : undefined,
         description: subDesc.trim() || undefined,
         generateFirstInvoiceNow: subGenerateFirstNow,
       });
@@ -346,8 +456,16 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         setSubSenderHandle('');
         setSubPlanId('');
         setSubCustomAmount('');
+        setSubReminderDays('2');
+        setSubFirstBillingDate('');
         setSubDesc('');
         await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (res.firstInvoice?.invoice) {
+          setSelectedInvoice({
+            ...res.firstInvoice.invoice,
+            transaction: res.firstInvoice.transaction,
+          });
+        }
       }
     } catch (err: any) {
       if (showToast) showToast('error', err.response?.data?.error || 'Failed to create subscription');
@@ -406,9 +524,233 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         showToast('success', isRtl ? 'تم إرسال تذكير الفاتورة بالبريد الإلكتروني' : 'Invoice reminder sent by email');
       }
     } catch {
-      if (showToast) showToast('error', 'Failed to resend reminder');
+      if (showToast) showToast('error', isRtl ? 'فشل إرسال التذكير' : 'Failed to resend reminder');
     }
   };
+
+  // Open Edit Subscriber modal
+  const openEditSubscriber = (sub: any) => {
+    setEditingSubscriber(sub);
+    setEditSubName(sub.customerName || '');
+    setEditSubEmail(sub.customerEmail || '');
+    setEditSubPhone(sub.customerPhone || '');
+    setEditSubSenderHandle(sub.senderHandle || '');
+    const storedMethod = String(sub.metadata?.paymentMethod || '').toUpperCase();
+    setEditSubPaymentMethod(
+      storedMethod === 'VODAFONE_CASH' || storedMethod === 'INSTAPAY' || storedMethod === 'CUSTOMER_CHOICE'
+        ? (storedMethod as 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH')
+        : hasVodafoneWallet ? 'CUSTOMER_CHOICE' : 'INSTAPAY'
+    );
+    setEditSubAmount(String(sub.amountEgp ?? ''));
+    setEditSubInterval(sub.billingInterval || 'MONTHLY');
+    setEditSubIntervalDays(String(sub.intervalDays || 30));
+    setEditSubReminderDays(String(sub.reminderDaysBefore ?? 2));
+    setEditSubDesc(sub.description || '');
+  };
+
+  // Save Subscriber edits
+  const handleUpdateSubscriber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSubscriber) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.updateSubscription(editingSubscriber.id, {
+        customerName: editSubName.trim(),
+        customerEmail: editSubEmail.trim(),
+        customerPhone: editSubPhone.trim(),
+        senderHandle: editSubSenderHandle.trim(),
+        paymentMethod: editSubPaymentMethod,
+        amountEgp: parseFloat(editSubAmount),
+        billingInterval: editSubInterval,
+        intervalDays: Math.max(1, parseInt(editSubIntervalDays, 10) || 30),
+        reminderDaysBefore: Math.min(30, Math.max(0, parseInt(editSubReminderDays, 10) || 0)),
+        description: editSubDesc.trim(),
+      });
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم تحديث بيانات المشترك' : 'Subscriber updated successfully');
+        setEditingSubscriber(null);
+        await Promise.all([loadBaseData(), loadSubscriptions()]);
+        if (selectedSubscriber?.id === editingSubscriber.id) {
+          setSelectedSubscriber((prev: any) => ({ ...prev, ...res.subscription }));
+        }
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر تحديث المشترك' : 'Failed to update subscriber'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Issue invoice immediately for a subscriber
+  const handleGenerateInvoiceNow = async (sub: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `إصدار فاتورة فورية بقيمة ${formatMoney(sub.amountEgp, true)} للعميل ${sub.customerName}؟`
+        : `Generate an invoice now for ${formatMoney(sub.amountEgp, false)} to ${sub.customerName}?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.generateInvoiceNow(sub.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? `تم إصدار الفاتورة ${res.invoice?.invoiceNumber}` : `Invoice ${res.invoice?.invoiceNumber} generated`);
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (res.invoice) {
+          setSelectedInvoice({ ...res.invoice, transaction: res.transaction });
+        }
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'فشل إصدار الفاتورة' : 'Failed to generate invoice'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Manually mark invoice as PAID
+  const handleMarkInvoicePaid = async (inv: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `تأكيد استلام مبلغ ${formatMoney(inv.amountEgp, true)} ووضع علامة مدفوعة على الفاتورة ${inv.invoiceNumber}؟`
+        : `Confirm receipt of ${formatMoney(inv.amountEgp, false)} and mark invoice ${inv.invoiceNumber} as PAID?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.markInvoicePaid(inv.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم تسجيل الفاتورة كمدفوعة' : 'Invoice marked as PAID');
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (selectedInvoice?.id === inv.id) setSelectedInvoice(res.invoice);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر تحديث الفاتورة' : 'Failed to mark invoice paid'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Void/cancel unpaid invoice
+  const handleCancelInvoice = async (inv: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `إلغاء الفاتورة ${inv.invoiceNumber} وإغلاق رابط الدفع الخاص بها؟`
+        : `Void invoice ${inv.invoiceNumber} and disable its checkout link?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.cancelInvoice(inv.id);
+      if (res?.ok) {
+        if (showToast) showToast('info', isRtl ? 'تم إلغاء الفاتورة' : 'Invoice cancelled');
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (selectedInvoice?.id === inv.id) setSelectedInvoice(res.invoice);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر إلغاء الفاتورة' : 'Failed to cancel invoice'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Printable invoice receipt
+  const handlePrintInvoice = (inv: any) => {
+    const esc = (v: unknown) =>
+      String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+    const url = getInvoiceCheckoutUrl(inv);
+    const win = window.open('', '_blank', 'width=720,height=840');
+    if (!win) return;
+    win.document.write(`<!doctype html><html lang="${isRtl ? 'ar' : 'en'}" dir="${isRtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(inv.invoiceNumber)}</title>
+      <style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;padding:32px;color:#0f172a;max-width:640px;margin:0 auto;}
+      .hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #e2e8f0;padding-bottom:16px;margin-bottom:20px;}
+      .amt{font-size:28px;font-weight:800;color:#059669;margin:8px 0;}
+      .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#f1f5f9;}
+      table{width:100%;border-collapse:collapse;margin-top:16px;}td{padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;}
+      td:first-child{color:#64748b;width:40%;font-weight:600;}</style></head><body>
+      <div class="hdr"><div><h2 style="margin:0">${esc(platformClient?.businessName || 'NilePay Merchant')}</h2><div style="color:#64748b;font-size:13px;margin-top:4px">${esc(inv.invoiceNumber)}</div></div><span class="badge">${esc(inv.status)}</span></div>
+      <div class="amt">${esc(formatMoney(Number(inv.amountEgp || 0), isRtl))}</div>
+      <table>
+        <tr><td>${isRtl ? 'العميل' : 'Customer'}</td><td>${esc(inv.customerName)}</td></tr>
+        <tr><td>${isRtl ? 'البريد الإلكتروني' : 'Email'}</td><td>${esc(inv.customerEmail)}</td></tr>
+        ${inv.customerPhone ? `<tr><td>${isRtl ? 'الهاتف' : 'Phone'}</td><td dir="ltr">${esc(inv.customerPhone)}</td></tr>` : ''}
+        <tr><td>${isRtl ? 'فترة الفوترة' : 'Billing Period'}</td><td>${esc(formatDate(inv.billingPeriodStart))} → ${esc(formatDate(inv.billingPeriodEnd))}</td></tr>
+        <tr><td>${isRtl ? 'تاريخ الاستحقاق' : 'Due Date'}</td><td>${esc(formatDate(inv.dueDate))}</td></tr>
+        ${inv.paidAt ? `<tr><td>${isRtl ? 'تاريخ الدفع' : 'Paid At'}</td><td>${esc(formatDate(inv.paidAt))}</td></tr>` : ''}
+        ${url ? `<tr><td>${isRtl ? 'رابط الدفع' : 'Checkout URL'}</td><td style="font-family:monospace;font-size:11px;word-break:break-all">${esc(url)}</td></tr>` : ''}
+      </table>
+      <script>window.onload=function(){window.print();}</script></body></html>`);
+    win.document.close();
+  };
+
+  // Formula-safe CSV export helpers
+  const downloadCsv = (filename: string, headers: string[], rows: unknown[][]) => {
+    const cell = (raw: unknown) => {
+      const s = String(raw ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const csv = '\uFEFF' + [headers.map(cell).join(','), ...rows.map((r) => r.map(cell).join(','))].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+    if (showToast) showToast('success', isRtl ? 'تم تصدير ملف CSV بنجاح' : 'CSV exported successfully');
+  };
+
+  const exportSubscribersCsv = () => {
+    downloadCsv(
+      `nilepay-subscribers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Name', 'Email', 'Phone', 'InstaPay Handle', 'Payment Method', 'Amount EGP', 'Interval', 'Status', 'Next Billing', 'Invoices Count'],
+      filteredSubscriptions.map((sub) => [
+        sub.customerName,
+        sub.customerEmail,
+        sub.customerPhone || '',
+        sub.senderHandle || '',
+        sub.metadata?.paymentMethod || sub.invoices?.[0]?.transaction?.paymentMethod || 'INSTAPAY',
+        sub.amountEgp,
+        sub.billingInterval === 'CUSTOM_DAYS' ? `${sub.intervalDays}d` : sub.billingInterval,
+        sub.status,
+        sub.nextBillingAt || '',
+        sub._count?.invoices || 0,
+      ])
+    );
+  };
+
+  const exportInvoicesCsv = () => {
+    downloadCsv(
+      `nilepay-invoices-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Invoice #', 'Customer', 'Email', 'Phone', 'Amount EGP', 'Status', 'Payment Method', 'Due Date', 'Paid At', 'Checkout URL'],
+      filteredInvoices.map((inv) => [
+        inv.invoiceNumber,
+        inv.customerName,
+        inv.customerEmail,
+        inv.customerPhone || '',
+        inv.amountEgp,
+        inv.status,
+        inv.transaction?.allowPaymentChoice ? 'CUSTOMER_CHOICE' : (inv.transaction?.paymentMethod || 'INSTAPAY'),
+        inv.dueDate || '',
+        inv.paidAt || '',
+        getInvoiceCheckoutUrl(inv) || '',
+      ])
+    );
+  };
+
+  const filteredSubscriptions = useMemo(() => {
+    if (subMethodFilter === 'ALL') return subscriptions;
+    return subscriptions.filter((sub) => {
+      const m = String(sub.metadata?.paymentMethod || sub.invoices?.[0]?.transaction?.paymentMethod || 'INSTAPAY').toUpperCase();
+      return m === subMethodFilter;
+    });
+  }, [subscriptions, subMethodFilter]);
+
+  const filteredInvoices = useMemo(() => {
+    if (invMethodFilter === 'ALL') return invoices;
+    return invoices.filter((inv) => {
+      const isBoth = Boolean(inv.transaction?.allowPaymentChoice);
+      const m = isBoth ? 'CUSTOMER_CHOICE' : String(inv.transaction?.paymentMethod || 'INSTAPAY').toUpperCase();
+      return m === invMethodFilter;
+    });
+  }, [invoices, invMethodFilter]);
 
   const formatEgp = (amount: number) => {
     return formatMoney(amount || 0, isRtl);
@@ -540,8 +882,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
           </div>
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: textSecondary }}>
             {isRtl
-              ? 'إدارة جداول الاشتراكات الدورية، إصدار الفواتير الآلية، إرسال تذكيرات الدفع، والتحصيل عبر إنستاباي'
-              : 'Automated recurring billing schedules, smart invoice links, WhatsApp/email reminders, and customer subscriptions'}
+              ? 'إدارة جداول الاشتراكات الدورية، إصدار الفواتير الآلية، إرسال تذكيرات الدفع، والتحصيل عبر إنستاباي وفودافون كاش'
+              : 'Automated recurring billing schedules, smart invoice links, WhatsApp/email reminders, and InstaPay / Vodafone Cash collection'}
           </p>
         </div>
 
@@ -702,6 +1044,71 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         </div>
       </div>
 
+      {/* ─── Revenue & Collection Insights Strip ─── */}
+      <div
+        style={{
+          backgroundColor: bgCard,
+          border: `1px solid ${borderCard}`,
+          borderRadius: '14px',
+          padding: '14px 18px',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+          gap: '16px',
+          alignItems: 'center',
+        }}
+      >
+        <div>
+          <div style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: textSecondary, letterSpacing: '0.04em' }}>
+            {isRtl ? 'إجمالي المحصّل' : 'Total Collected'}
+          </div>
+          <div style={{ fontSize: '17px', fontWeight: 800, color: BRAND.accent, fontFamily: 'monospace', marginTop: '2px' }}>
+            {formatEgp(stats?.collectedTotalEgp || 0)}
+          </div>
+          <div style={{ fontSize: '11px', color: textSecondary }}>
+            {stats?.paidInvoicesCount ?? 0} {isRtl ? 'فاتورة مدفوعة' : 'paid invoices'}
+          </div>
+        </div>
+
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: textSecondary, letterSpacing: '0.04em' }}>
+            <span>{isRtl ? 'معدل التحصيل' : 'Collection Rate'}</span>
+            <span style={{ color: textPrimary, fontFamily: 'monospace' }}>{stats?.collectionRatePercent ?? 100}%</span>
+          </div>
+          <div style={{ marginTop: '7px', height: '7px', borderRadius: '999px', backgroundColor: isDark ? '#1e293b' : '#e2e8f0', overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${Math.min(100, Math.max(0, stats?.collectionRatePercent ?? 100))}%`,
+                height: '100%',
+                borderRadius: '999px',
+                background: `linear-gradient(90deg, ${BRAND.green}, #38bdf8)`,
+                transition: 'width 0.3s ease',
+              }}
+            />
+          </div>
+        </div>
+
+        <div>
+          <div style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', color: textSecondary, letterSpacing: '0.04em' }}>
+            {isRtl ? 'المستحق خلال ٧ أيام' : 'Next 7 Days Forecast'}
+          </div>
+          <div style={{ fontSize: '17px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginTop: '2px' }}>
+            {formatEgp(stats?.upcoming7DaysTotalEgp || 0)}
+          </div>
+          <div style={{ fontSize: '11px', color: textSecondary }}>
+            {stats?.upcoming7DaysCount ?? 0} {isRtl ? 'تجديد قادم' : 'upcoming renewals'}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '5px 10px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(56, 189, 248, 0.14)' : '#f0f9ff', color: isDark ? '#38bdf8' : '#0284c7', border: isDark ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid #bae6fd' }}>
+            {stats?.pausedSubscribers ?? 0} {isRtl ? 'متوقف مؤقتاً' : 'paused'}
+          </span>
+          <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '5px 10px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#fef2f2', color: '#ef4444', border: isDark ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid #fecaca' }}>
+            {stats?.pastDueSubscribers ?? 0} {isRtl ? 'متأخر' : 'past due'}
+          </span>
+        </div>
+      </div>
+
       {/* ─── Navigation Tabs ─── */}
       <div style={{ borderBottom: `1px solid ${borderCard}`, display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px' }}>
         <button
@@ -853,27 +1260,71 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <option value="PAST_DUE">PAST_DUE (متأخر)</option>
                 <option value="CANCELLED">CANCELLED (ملغي)</option>
               </select>
+
+              <select
+                value={subMethodFilter}
+                onChange={(e) => setSubMethodFilter(e.target.value)}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${borderCard}`,
+                  backgroundColor: bgSubCard,
+                  color: textPrimary,
+                  fontSize: '12.5px',
+                  outline: 'none',
+                }}
+              >
+                <option value="ALL">{isRtl ? 'كل طرق الدفع' : 'All Methods'}</option>
+                <option value="CUSTOMER_CHOICE">{isRtl ? 'العميل يختار' : 'Both (Choice)'}</option>
+                <option value="INSTAPAY">{isRtl ? 'إنستاباي' : 'InstaPay'}</option>
+                <option value="VODAFONE_CASH">{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</option>
+              </select>
             </div>
 
-            <button
-              onClick={() => setShowNewSubModal(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                backgroundColor: BRAND.green,
-                border: 'none',
-                color: '#ffffff',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Plus size={14} />
-              <span>{isRtl ? 'مشترك جديد' : 'New Subscriber'}</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={exportSubscribersCsv}
+                disabled={filteredSubscriptions.length === 0}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'transparent',
+                  border: `1px solid ${borderCard}`,
+                  color: textPrimary,
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: filteredSubscriptions.length === 0 ? 'not-allowed' : 'pointer',
+                  opacity: filteredSubscriptions.length === 0 ? 0.5 : 1,
+                }}
+              >
+                <Download size={13} />
+                <span>{isRtl ? 'تصدير CSV' : 'Export CSV'}</span>
+              </button>
+
+              <button
+                onClick={() => setShowNewSubModal(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  backgroundColor: BRAND.green,
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={14} />
+                <span>{isRtl ? 'مشترك جديد' : 'New Subscriber'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Table */}
@@ -890,7 +1341,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </tr>
               </thead>
               <tbody>
-                {subscriptions.length === 0 ? (
+                {filteredSubscriptions.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ padding: '48px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
@@ -923,7 +1374,13 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     </td>
                   </tr>
                 ) : (
-                  subscriptions.map((sub) => (
+                  filteredSubscriptions.map((sub) => {
+                    const latestInvoice = sub.invoices?.[0];
+                    const latestCheckoutUrl = getInvoiceCheckoutUrl(latestInvoice);
+                    const latestWaUrl = latestInvoice ? getWhatsAppShareUrl(latestInvoice, sub.customerPhone) : null;
+                    const subMethod = sub.metadata?.paymentMethod || latestInvoice?.transaction?.paymentMethod || 'INSTAPAY';
+                    const subAllowChoice = Boolean(latestInvoice?.transaction?.allowPaymentChoice || subMethod === 'CUSTOMER_CHOICE');
+                    return (
                     <tr
                       key={sub.id}
                       style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s' }}
@@ -952,9 +1409,10 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                         <div style={{ fontWeight: 800, color: textPrimary, fontFamily: 'monospace' }}>
                           {formatEgp(sub.amountEgp)}
                         </div>
-                        <div style={{ fontSize: '11px', color: textSecondary }}>
+                        <div style={{ fontSize: '11px', color: textSecondary, marginBottom: '5px' }}>
                           {sub.plan?.name || sub.description || (isRtl ? 'خطة مخصصة' : 'Custom')}
                         </div>
+                        {renderPaymentMethodBadge(subMethod, subAllowChoice)}
                       </td>
                       <td style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 600 }}>
                         {sub.billingInterval === 'CUSTOM_DAYS' ? `${sub.intervalDays} ${isRtl ? 'أيام' : 'days'}` : sub.billingInterval}
@@ -971,7 +1429,57 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                         </div>
                       </td>
                       <td style={{ padding: '12px 16px', textAlign: isRtl ? 'left' : 'right' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: isRtl ? 'flex-start' : 'flex-end', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: isRtl ? 'flex-start' : 'flex-end', gap: '6px', flexWrap: 'wrap' }}>
+                          {latestCheckoutUrl && (
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(latestCheckoutUrl, `sub-copy-${sub.id}`)}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '6px',
+                                border: copiedId === `sub-copy-${sub.id}`
+                                  ? `1px solid ${BRAND.green}`
+                                  : isDark ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid #93c5fd',
+                                backgroundColor: copiedId === `sub-copy-${sub.id}`
+                                  ? isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5'
+                                  : isDark ? 'rgba(37, 99, 235, 0.14)' : '#eff6ff',
+                                color: copiedId === `sub-copy-${sub.id}`
+                                  ? BRAND.green
+                                  : isDark ? '#7dd3fc' : '#1d4ed8',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={isRtl ? 'نسخ رابط دفع أحدث فاتورة لإرساله للعميل' : 'Copy latest invoice checkout link to send to client'}
+                            >
+                              {copiedId === `sub-copy-${sub.id}` ? <Check size={13} /> : <Copy size={13} />}
+                              <span>{copiedId === `sub-copy-${sub.id}` ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ الرابط' : 'Copy Link')}</span>
+                            </button>
+                          )}
+                          {latestWaUrl && (
+                            <a
+                              href={latestWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: '6px',
+                                border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0',
+                                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
+                                color: BRAND.green,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                              title={isRtl ? 'إرسال رابط الفاتورة عبر واتساب' : 'Send invoice link on WhatsApp'}
+                            >
+                              <MessageSquare size={13} />
+                            </a>
+                          )}
                           <button
                             onClick={() => setSelectedSubscriber(sub)}
                             style={{ padding: '6px 10px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textPrimary, fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
@@ -979,6 +1487,25 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           >
                             <Eye size={13} />
                             <span>{isRtl ? 'التفاصيل' : 'Details'}</span>
+                          </button>
+                          {(sub.status === 'ACTIVE' || sub.status === 'PAST_DUE') && (
+                            <button
+                              type="button"
+                              onClick={() => handleGenerateInvoiceNow(sub)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: isDark ? '#a5b4fc' : '#4f46e5', cursor: 'pointer' }}
+                              title={isRtl ? 'إصدار فاتورة جديدة الآن' : 'Issue Invoice Now'}
+                            >
+                              <FilePlus2 size={13} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditSubscriber(sub)}
+                            style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textPrimary, cursor: 'pointer' }}
+                            title={isRtl ? 'تعديل بيانات المشترك' : 'Edit Subscriber'}
+                          >
+                            <Edit2 size={13} />
                           </button>
                           {sub.status !== 'CANCELLED' && (
                             <button
@@ -1003,7 +1530,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -1086,28 +1614,72 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <option value="OVERDUE">OVERDUE (متأخرة)</option>
                 <option value="CANCELLED">CANCELLED (ملغية)</option>
               </select>
+
+              <select
+                value={invMethodFilter}
+                onChange={(e) => setInvMethodFilter(e.target.value)}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${borderCard}`,
+                  backgroundColor: bgSubCard,
+                  color: textPrimary,
+                  fontSize: '12.5px',
+                  outline: 'none',
+                }}
+              >
+                <option value="ALL">{isRtl ? 'كل طرق الدفع' : 'All Methods'}</option>
+                <option value="CUSTOMER_CHOICE">{isRtl ? 'العميل يختار' : 'Both (Choice)'}</option>
+                <option value="INSTAPAY">{isRtl ? 'إنستاباي' : 'InstaPay'}</option>
+                <option value="VODAFONE_CASH">{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</option>
+              </select>
             </div>
 
-            <button
-              onClick={handleRunScheduler}
-              disabled={actionLoading}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff',
-                border: isDark ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid #c7d2fe',
-                color: isDark ? '#a5b4fc' : '#4f46e5',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Zap size={14} />
-              <span>{isRtl ? 'توليد الفواتير المستحقة' : 'Generate Due Invoices'}</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={exportInvoicesCsv}
+                disabled={filteredInvoices.length === 0}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'transparent',
+                  border: `1px solid ${borderCard}`,
+                  color: textPrimary,
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: filteredInvoices.length === 0 ? 'not-allowed' : 'pointer',
+                  opacity: filteredInvoices.length === 0 ? 0.5 : 1,
+                }}
+              >
+                <Download size={13} />
+                <span>{isRtl ? 'تصدير CSV' : 'Export CSV'}</span>
+              </button>
+
+              <button
+                onClick={handleRunScheduler}
+                disabled={actionLoading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff',
+                  border: isDark ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid #c7d2fe',
+                  color: isDark ? '#a5b4fc' : '#4f46e5',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Zap size={14} />
+                <span>{isRtl ? 'توليد الفواتير المستحقة' : 'Generate Due Invoices'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Table */}
@@ -1124,7 +1696,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </tr>
               </thead>
               <tbody>
-                {invoices.length === 0 ? (
+                {filteredInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ padding: '48px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
@@ -1141,7 +1713,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     </td>
                   </tr>
                 ) : (
-                  invoices.map((inv) => (
+                  filteredInvoices.map((inv) => (
                     <tr
                       key={inv.id}
                       style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s' }}
@@ -1169,8 +1741,11 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           </div>
                         )}
                       </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 800, color: textPrimary, fontFamily: 'monospace' }}>
-                        {formatEgp(inv.amountEgp)}
+                      <td style={{ padding: '12px 16px' }}>
+                        <div style={{ fontWeight: 800, color: textPrimary, fontFamily: 'monospace', marginBottom: '5px' }}>
+                          {formatEgp(inv.amountEgp)}
+                        </div>
+                        {renderPaymentMethodBadge(inv.transaction?.paymentMethod, inv.transaction?.allowPaymentChoice)}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         {renderStatusBadge(inv.status)}
@@ -1186,7 +1761,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                         )}
                       </td>
                       <td style={{ padding: '12px 16px', textAlign: isRtl ? 'left' : 'right' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: isRtl ? 'flex-start' : 'flex-end', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: isRtl ? 'flex-start' : 'flex-end', gap: '6px', flexWrap: 'wrap' }}>
                           <button
                             onClick={() => setSelectedInvoice(inv)}
                             style={{ padding: '6px 10px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textPrimary, fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
@@ -1195,16 +1770,68 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                             <Eye size={13} />
                             <span>{isRtl ? 'عرض' : 'View'}</span>
                           </button>
-                          {inv.checkoutUrl && (
+                          {getInvoiceCheckoutUrl(inv) && (
                             <button
-                              onClick={() => copyToClipboard(inv.checkoutUrl, inv.id)}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: copiedId === inv.id ? BRAND.green : textPrimary, cursor: 'pointer' }}
+                              type="button"
+                              onClick={() => copyToClipboard(getInvoiceCheckoutUrl(inv)!, inv.id)}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '6px',
+                                border: copiedId === inv.id
+                                  ? `1px solid ${BRAND.green}`
+                                  : isDark ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid #93c5fd',
+                                backgroundColor: copiedId === inv.id
+                                  ? isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5'
+                                  : isDark ? 'rgba(37, 99, 235, 0.14)' : '#eff6ff',
+                                color: copiedId === inv.id
+                                  ? BRAND.green
+                                  : isDark ? '#7dd3fc' : '#1d4ed8',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
                               title={isRtl ? 'نسخ رابط الدفع المباشر' : 'Copy Direct Checkout URL'}
                             >
                               {copiedId === inv.id ? <Check size={13} /> : <Copy size={13} />}
+                              <span>{copiedId === inv.id ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ الرابط' : 'Copy Link')}</span>
                             </button>
                           )}
-                          {inv.status === 'PENDING' && (
+                          {getWhatsAppShareUrl(inv, inv.customerPhone) && (
+                            <a
+                              href={getWhatsAppShareUrl(inv, inv.customerPhone)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: '6px',
+                                border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0',
+                                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
+                                color: BRAND.green,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                              title={isRtl ? 'إرسال الفاتورة عبر واتساب' : 'Send invoice on WhatsApp'}
+                            >
+                              <MessageSquare size={13} />
+                            </a>
+                          )}
+                          {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkInvoicePaid(inv)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5', color: BRAND.green, cursor: 'pointer' }}
+                              title={isRtl ? 'تسجيل الفاتورة كمدفوعة يدوياً' : 'Mark as Paid'}
+                            >
+                              <CheckCircle2 size={13} />
+                            </button>
+                          )}
+                          {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
                             <button
                               onClick={() => handleResendInvoice(inv.id)}
                               style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#f59e0b', cursor: 'pointer' }}
@@ -1213,9 +1840,20 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                               <Send size={13} />
                             </button>
                           )}
-                          {inv.checkoutUrl && (
+                          {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelInvoice(inv)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#ef4444', cursor: 'pointer' }}
+                              title={isRtl ? 'إلغاء الفاتورة' : 'Void Invoice'}
+                            >
+                              <Ban size={13} />
+                            </button>
+                          )}
+                          {getInvoiceCheckoutUrl(inv) && (
                             <a
-                              href={inv.checkoutUrl}
+                              href={getInvoiceCheckoutUrl(inv)!}
                               target="_blank"
                               rel="noreferrer"
                               style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: isDark ? '#38bdf8' : '#0284c7', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
@@ -1515,27 +2153,45 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               </div>
 
               {/* Checkout Link Box */}
-              {selectedInvoice.checkoutUrl && (
+              {getInvoiceCheckoutUrl(selectedInvoice) && (
                 <div style={{ padding: '14px', borderRadius: '12px', backgroundColor: bgSubCard, border: `1px solid ${borderCard}`, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: textSecondary }}>
-                    {isRtl ? 'رابط الدفع المباشر للعميل' : 'DIRECT CHECKOUT LINK'}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: textSecondary }}>
+                      {isRtl ? 'رابط الدفع المباشر للعميل' : 'DIRECT CHECKOUT LINK'}
+                    </span>
+                    {renderPaymentMethodBadge(
+                      selectedInvoice.transaction?.paymentMethod,
+                      selectedInvoice.transaction?.allowPaymentChoice
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <input
                       type="text"
                       readOnly
-                      value={selectedInvoice.checkoutUrl}
-                      style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: isDark ? '#111827' : '#ffffff', color: textPrimary, fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                      value={getInvoiceCheckoutUrl(selectedInvoice)!}
+                      style={{ flex: '1 1 220px', padding: '8px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: isDark ? '#111827' : '#ffffff', color: textPrimary, fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
                     />
                     <button
-                      onClick={() => copyToClipboard(selectedInvoice.checkoutUrl, 'modal-checkout')}
+                      type="button"
+                      onClick={() => copyToClipboard(getInvoiceCheckoutUrl(selectedInvoice)!, 'modal-checkout')}
                       style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: '#2563eb', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                     >
                       {copiedId === 'modal-checkout' ? <Check size={13} /> : <Copy size={13} />}
                       <span>{copiedId === 'modal-checkout' ? (isRtl ? 'تم!' : 'Copied!') : (isRtl ? 'نسخ' : 'Copy')}</span>
                     </button>
+                    {getWhatsAppShareUrl(selectedInvoice, selectedInvoice.customerPhone) && (
+                      <a
+                        href={getWhatsAppShareUrl(selectedInvoice, selectedInvoice.customerPhone)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', color: BRAND.green, textDecoration: 'none', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <MessageSquare size={13} />
+                        <span>{isRtl ? 'واتساب' : 'WhatsApp'}</span>
+                      </a>
+                    )}
                     <a
-                      href={selectedInvoice.checkoutUrl}
+                      href={getInvoiceCheckoutUrl(selectedInvoice)!}
                       target="_blank"
                       rel="noreferrer"
                       style={{ padding: '8px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, color: textPrimary, textDecoration: 'none', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}
@@ -1549,16 +2205,47 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
             </div>
 
             {/* Modal Footer */}
-            <div style={{ padding: '16px 24px', borderTop: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              {selectedInvoice.status === 'PENDING' ? (
+            <div style={{ padding: '16px 24px', borderTop: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {(selectedInvoice.status === 'PENDING' || selectedInvoice.status === 'OVERDUE') && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => handleMarkInvoicePaid(selectedInvoice)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{isRtl ? 'تأكيد الدفع' : 'Mark Paid'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResendInvoice(selectedInvoice.id)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7', border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a', color: isDark ? '#fbbf24' : '#d97706', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      <Send size={14} />
+                      <span>{isRtl ? 'تذكير بالبريد' : 'Resend Reminder'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => handleCancelInvoice(selectedInvoice)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      <Ban size={14} />
+                      <span>{isRtl ? 'إلغاء' : 'Void'}</span>
+                    </button>
+                  </>
+                )}
                 <button
-                  onClick={() => handleResendInvoice(selectedInvoice.id)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 16px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7', border: isDark ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid #fde68a', color: isDark ? '#fbbf24' : '#d97706', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                  type="button"
+                  onClick={() => handlePrintInvoice(selectedInvoice)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: 'transparent', border: `1px solid ${borderCard}`, color: textPrimary, fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
                 >
-                  <Send size={14} />
-                  <span>{isRtl ? 'إعادة إرسال تذكير الدفع بالبريد' : 'Resend Email Reminder'}</span>
+                  <Printer size={14} />
+                  <span>{isRtl ? 'طباعة' : 'Print'}</span>
                 </button>
-              ) : <div />}
+              </div>
 
               <button
                 onClick={() => setSelectedInvoice(null)}
@@ -1621,10 +2308,149 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     {formatDate(selectedSubscriber.nextBillingAt)}
                   </strong>
                 </div>
+                <div>
+                  <span style={{ color: textSecondary, fontSize: '11px', display: 'block', marginBottom: '4px' }}>{isRtl ? 'طريقة الدفع:' : 'Payment Method:'}</span>
+                  {renderPaymentMethodBadge(
+                    selectedSubscriber.metadata?.paymentMethod || subscriberInvoices[0]?.transaction?.paymentMethod,
+                    subscriberInvoices[0]?.transaction?.allowPaymentChoice
+                  )}
+                </div>
+              </div>
+
+              {/* Subscriber Invoices & Checkout Links */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: textSecondary, letterSpacing: '0.03em' }}>
+                  {isRtl ? 'الفواتير وروابط الدفع' : 'Invoices & Checkout Links'}
+                </div>
+                {loadingSubInvoices && subscriberInvoices.length === 0 ? (
+                  <div style={{ padding: '14px', borderRadius: '12px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textSecondary, fontSize: '12.5px' }}>
+                    {isRtl ? 'جاري تحميل الفواتير…' : 'Loading invoices…'}
+                  </div>
+                ) : subscriberInvoices.length === 0 ? (
+                  <div style={{ padding: '14px', borderRadius: '12px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textSecondary, fontSize: '12.5px' }}>
+                    {isRtl ? 'لا توجد فواتير صادرة لهذا المشترك بعد.' : 'No invoices generated for this subscriber yet.'}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {subscriberInvoices.map((inv: any) => {
+                      const invUrl = getInvoiceCheckoutUrl(inv);
+                      const waUrl = getWhatsAppShareUrl(inv, selectedSubscriber.customerPhone);
+                      return (
+                        <div
+                          key={inv.id}
+                          style={{
+                            padding: '12px 14px',
+                            borderRadius: '12px',
+                            border: `1px solid ${borderCard}`,
+                            backgroundColor: bgSubCard,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <strong style={{ fontFamily: 'monospace', fontSize: '12.5px', color: isDark ? '#38bdf8' : '#0284c7' }}>
+                                {inv.invoiceNumber}
+                              </strong>
+                              {renderStatusBadge(inv.status)}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: textSecondary }}>
+                              <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>{formatEgp(inv.amountEgp)}</strong>
+                              {' · '}{isRtl ? 'الاستحقاق:' : 'Due:'} {formatDate(inv.dueDate)}
+                            </div>
+                          </div>
+                          {invUrl && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(invUrl, `sub-modal-${inv.id}`)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '7px',
+                                  border: 'none',
+                                  backgroundColor: copiedId === `sub-modal-${inv.id}` ? BRAND.green : '#2563eb',
+                                  color: '#ffffff',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                }}
+                              >
+                                {copiedId === `sub-modal-${inv.id}` ? <Check size={12} /> : <Copy size={12} />}
+                                <span>{copiedId === `sub-modal-${inv.id}` ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ الرابط' : 'Copy Link')}</span>
+                              </button>
+                              {waUrl && (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{
+                                    padding: '6px 9px',
+                                    borderRadius: '7px',
+                                    border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0',
+                                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                                    color: BRAND.green,
+                                    textDecoration: 'none',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                  }}
+                                  title={isRtl ? 'إرسال عبر واتساب' : 'Send on WhatsApp'}
+                                >
+                                  <MessageSquare size={13} />
+                                </a>
+                              )}
+                              <a
+                                href={invUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  padding: '6px 9px',
+                                  borderRadius: '7px',
+                                  border: `1px solid ${borderCard}`,
+                                  color: textPrimary,
+                                  textDecoration: 'none',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
+                                title={isRtl ? 'فتح رابط الدفع' : 'Open checkout link'}
+                              >
+                                <ExternalLink size={13} />
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {(selectedSubscriber.status === 'ACTIVE' || selectedSubscriber.status === 'PAST_DUE') && (
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateInvoiceNow(selectedSubscriber)}
+                    disabled={actionLoading}
+                    style={{ padding: '10px 14px', borderRadius: '10px', border: 'none', backgroundColor: '#2563eb', color: '#ffffff', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  >
+                    <FilePlus2 size={14} />
+                    <span>{isRtl ? 'إصدار فاتورة الآن' : 'Issue Invoice'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openEditSubscriber(selectedSubscriber)}
+                  style={{ padding: '10px 14px', borderRadius: '10px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                >
+                  <Edit2 size={14} />
+                  <span>{isRtl ? 'تعديل' : 'Edit'}</span>
+                </button>
                 {selectedSubscriber.status !== 'CANCELLED' && (
                   <button
                     onClick={() => handleTogglePause(selectedSubscriber)}
@@ -1632,16 +2458,16 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     style={{ flex: 1, padding: '10px', borderRadius: '10px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   >
                     {selectedSubscriber.status === 'PAUSED' ? <Play size={14} /> : <Pause size={14} />}
-                    <span>{selectedSubscriber.status === 'PAUSED' ? (isRtl ? 'استئناف الاشتراك' : 'Resume Subscription') : (isRtl ? 'إيقاف مؤقت' : 'Pause Subscription')}</span>
+                    <span>{selectedSubscriber.status === 'PAUSED' ? (isRtl ? 'استئناف الاشتراك' : 'Resume') : (isRtl ? 'إيقاف مؤقت' : 'Pause')}</span>
                   </button>
                 )}
                 {selectedSubscriber.status !== 'CANCELLED' && (
                   <button
                     onClick={() => handleCancelSub(selectedSubscriber.id)}
                     disabled={actionLoading}
-                    style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
                   >
-                    {isRtl ? 'إلغاء الاشتراك' : 'Cancel Subscription'}
+                    {isRtl ? 'إلغاء الاشتراك' : 'Cancel'}
                   </button>
                 )}
               </div>
@@ -1707,10 +2533,73 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </div>
               </div>
 
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '8px' }}>
+                  {isRtl ? 'طريقة الدفع المتاحة للعميل' : 'Payment Method'}
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
+                  {(
+                    [
+                      { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !hasVodafoneWallet },
+                      { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: false },
+                      { id: 'VODAFONE_CASH', label: isRtl ? 'فودافون كاش' : 'Vodafone Cash', disabled: !hasVodafoneWallet },
+                    ] as const
+                  ).map((opt) => {
+                    const active = subPaymentMethod === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={opt.disabled}
+                        onClick={() => setSubPaymentMethod(opt.id)}
+                        style={{
+                          padding: '9px 10px',
+                          borderRadius: '10px',
+                          border: active
+                            ? '1.5px solid #2563eb'
+                            : `1px solid ${borderCard}`,
+                          backgroundColor: active
+                            ? isDark ? 'rgba(37, 99, 235, 0.16)' : '#eff6ff'
+                            : bgSubCard,
+                          color: opt.disabled ? textSecondary : textPrimary,
+                          opacity: opt.disabled ? 0.5 : 1,
+                          cursor: opt.disabled ? 'not-allowed' : 'pointer',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        {opt.id === 'CUSTOMER_CHOICE' ? (
+                          <>
+                            <PaymentMethodLogo method="INSTAPAY" size={14} />
+                            <PaymentMethodLogo method="VODAFONE_CASH" size={14} />
+                          </>
+                        ) : (
+                          <PaymentMethodLogo method={opt.id} size={14} />
+                        )}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!hasVodafoneWallet && (
+                  <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: textSecondary }}>
+                    {isRtl
+                      ? 'لتفعيل فودافون كاش للاشتراكات، أضف رقم محفظتك في صفحة الإعدادات.'
+                      : 'Add your Vodafone Cash wallet number in Settings to enable Vodafone Cash subscriptions.'}
+                  </p>
+                )}
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
-                    {isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)'}
+                    {subPaymentMethod === 'VODAFONE_CASH'
+                      ? (isRtl ? 'رقم محفظة فودافون كاش (واتساب)' : 'Vodafone Cash Phone (WhatsApp)')
+                      : (isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)')}
                   </label>
                   <input
                     type="text"
@@ -1723,7 +2612,9 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
 
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
-                    {isRtl ? 'عنوان إنستاباي للعميل للمطابقة' : 'Customer InstaPay Handle'}
+                    {subPaymentMethod === 'VODAFONE_CASH'
+                      ? (isRtl ? 'عنوان إنستاباي (اختياري)' : 'InstaPay Handle (optional)')
+                      : (isRtl ? 'عنوان إنستاباي للعميل للمطابقة' : 'Customer InstaPay Handle')}
                   </label>
                   <input
                     type="text"
@@ -1786,8 +2677,68 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                       <option value="CUSTOM_DAYS">Custom Days (أيام محددة)</option>
                     </select>
                   </div>
+
+                  {subInterval === 'CUSTOM_DAYS' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                        {isRtl ? 'عدد الأيام *' : 'Every N Days *'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        required
+                        value={subIntervalDays}
+                        onChange={(e) => setSubIntervalDays(e.target.value)}
+                        style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                    {isRtl ? 'التذكير قبل الاستحقاق (أيام)' : 'Remind Days Before Due'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={subReminderDays}
+                    onChange={(e) => setSubReminderDays(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
+                  />
+                </div>
+                {!subGenerateFirstNow && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                      {isRtl ? 'تاريخ أول فاتورة' : 'First Billing Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={subFirstBillingDate}
+                      onChange={(e) => setSubFirstBillingDate(e.target.value)}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                  {isRtl ? 'وصف / ملاحظة (اختياري)' : 'Description / Note (optional)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder={isRtl ? 'مثال: اشتراك شهري في باقة الصيانة' : 'e.g. Monthly retainer or membership'}
+                  value={subDesc}
+                  onChange={(e) => setSubDesc(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
+                />
+              </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
                 <input
@@ -2002,6 +2953,106 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     {actionLoading ? (isRtl ? 'جاري الحفظ...' : 'Saving...') : (isRtl ? 'حفظ التعديلات' : 'Save Changes')}
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 6: Edit Subscriber Form ─── */}
+      {editingSubscriber && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 10000, backgroundColor: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ backgroundColor: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', width: '100%', maxWidth: '540px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '18px 24px', borderBottom: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Edit2 size={18} style={{ color: '#2563eb' }} />
+                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: textPrimary }}>
+                  {isRtl ? 'تعديل بيانات المشترك' : 'Edit Subscriber'}
+                </h3>
+              </div>
+              <button onClick={() => setEditingSubscriber(null)} style={{ background: 'none', border: 'none', color: textSecondary, cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateSubscriber} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '75vh', overflowY: 'auto' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'اسم المشترك *' : 'Customer Name *'}</label>
+                  <input type="text" required value={editSubName} onChange={(e) => setEditSubName(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'البريد الإلكتروني *' : 'Email *'}</label>
+                  <input type="email" required value={editSubEmail} onChange={(e) => setEditSubEmail(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '8px' }}>{isRtl ? 'طريقة الدفع' : 'Payment Method'}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
+                  {([
+                    { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !hasVodafoneWallet },
+                    { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: false },
+                    { id: 'VODAFONE_CASH', label: isRtl ? 'فودافون كاش' : 'Vodafone Cash', disabled: !hasVodafoneWallet },
+                  ] as const).map((opt) => {
+                    const active = editSubPaymentMethod === opt.id;
+                    return (
+                      <button key={opt.id} type="button" disabled={opt.disabled} onClick={() => setEditSubPaymentMethod(opt.id)}
+                        style={{ padding: '8px 10px', borderRadius: '9px', border: active ? '1.5px solid #2563eb' : `1px solid ${borderCard}`, backgroundColor: active ? (isDark ? 'rgba(37, 99, 235, 0.16)' : '#eff6ff') : bgSubCard, color: opt.disabled ? textSecondary : textPrimary, opacity: opt.disabled ? 0.5 : 1, cursor: opt.disabled ? 'not-allowed' : 'pointer', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                        {opt.id === 'CUSTOMER_CHOICE' ? (<><PaymentMethodLogo method="INSTAPAY" size={14} /><PaymentMethodLogo method="VODAFONE_CASH" size={14} /></>) : <PaymentMethodLogo method={opt.id} size={14} />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)'}</label>
+                  <input type="text" value={editSubPhone} onChange={(e) => setEditSubPhone(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'عنوان إنستاباي' : 'InstaPay Handle'}</label>
+                  <input type="text" value={editSubSenderHandle} onChange={(e) => setEditSubSenderHandle(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'المبلغ (ج.م) *' : 'Amount (EGP) *'}</label>
+                  <input type="number" step="0.01" min="0.01" required value={editSubAmount} onChange={(e) => setEditSubAmount(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الدورة' : 'Interval'}</label>
+                  <select value={editSubInterval} onChange={(e) => setEditSubInterval(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }}>
+                    <option value="MONTHLY">Monthly</option>
+                    <option value="WEEKLY">Weekly</option>
+                    <option value="YEARLY">Yearly</option>
+                    <option value="DAILY">Daily</option>
+                    <option value="CUSTOM_DAYS">Custom Days</option>
+                  </select>
+                </div>
+                {editSubInterval === 'CUSTOM_DAYS' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'عدد الأيام' : 'Days'}</label>
+                    <input type="number" min={1} max={365} value={editSubIntervalDays} onChange={(e) => setEditSubIntervalDays(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                  </div>
+                )}
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'التذكير (أيام قبل)' : 'Remind (days before)'}</label>
+                  <input type="number" min={0} max={30} value={editSubReminderDays} onChange={(e) => setEditSubReminderDays(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الوصف / الملاحظة' : 'Description / Note'}</label>
+                <input type="text" maxLength={300} value={editSubDesc} onChange={(e) => setEditSubDesc(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+              </div>
+
+              <div style={{ paddingTop: '14px', borderTop: `1px solid ${borderCard}`, display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" onClick={() => setEditingSubscriber(null)} style={{ padding: '9px 16px', borderRadius: '10px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textSecondary, fontSize: '13px', cursor: 'pointer' }}>{isRtl ? 'إلغاء' : 'Cancel'}</button>
+                <button type="submit" disabled={actionLoading} style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: '#2563eb', border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : 'pointer' }}>{actionLoading ? (isRtl ? 'جاري الحفظ...' : 'Saving...') : (isRtl ? 'حفظ التعديلات' : 'Save Changes')}</button>
               </div>
             </form>
           </div>

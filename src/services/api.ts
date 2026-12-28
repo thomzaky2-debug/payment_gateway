@@ -531,15 +531,39 @@ export const customerSubscriptionsApi = {
     customerEmail: string
     customerPhone?: string
     senderHandle?: string
+    paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
     planId?: string
     amountEgp?: number
     billingInterval?: string
     intervalDays?: number
+    reminderDaysBefore?: number
     description?: string
     firstBillingDate?: string
     generateFirstInvoiceNow?: boolean
   }) {
     const res = await api.post('/subscriptions', data)
+    return res.data
+  },
+  async updateSubscription(
+    id: string,
+    data: {
+      customerName?: string
+      customerEmail?: string
+      customerPhone?: string
+      senderHandle?: string
+      paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
+      amountEgp?: number
+      billingInterval?: string
+      intervalDays?: number
+      reminderDaysBefore?: number
+      description?: string
+    }
+  ) {
+    const res = await api.patch(`/subscriptions/${id}`, data)
+    return res.data
+  },
+  async generateInvoiceNow(id: string) {
+    const res = await api.post(`/subscriptions/${id}/invoice`)
     return res.data
   },
   async pauseSubscription(id: string) {
@@ -564,6 +588,14 @@ export const customerSubscriptionsApi = {
   },
   async resendInvoice(id: string) {
     const res = await api.post(`/subscriptions/invoices/${id}/resend`)
+    return res.data
+  },
+  async markInvoicePaid(id: string) {
+    const res = await api.post(`/subscriptions/invoices/${id}/mark-paid`)
+    return res.data
+  },
+  async cancelInvoice(id: string) {
+    const res = await api.post(`/subscriptions/invoices/${id}/cancel`)
     return res.data
   },
   async runSchedulerCycle() {

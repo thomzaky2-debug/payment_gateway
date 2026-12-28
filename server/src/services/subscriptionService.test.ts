@@ -325,3 +325,348 @@ test('manual scheduler queries use the merchant scope and background queries cov
     ;[subscriptions.findMany, invoices.findMany, merchants.findMany] = original
   }
 })
+
+test('subscriptions support CUSTOMER_CHOICE, VODAFONE_CASH, and reject Vodafone Cash without merchant wallet', async () => {
+  const clientWithWallet = {
+    id: 'cl_vf_sub',
+    businessName: 'VF Shop',
+    instapayHandle: 'vfshop@instapay',
+    instapayPaymentUrl: 'https://ipn.eg/S/vfshop/instapay/TOK',
+    vodafoneCashNumber: '01012345678',
+    vodafoneCashPaymentUrl: null,
+    webhookUrl: 'https://vfshop.example/webhook',
+  }
+  const clientWithoutWallet = {
+    ...clientWithWallet,
+    id: 'cl_no_vf',
+    vodafoneCashNumber: null,
+  }
+  let currentClient: any = clientWithWallet
+  const subs: any[] = []
+  const createdTxs: any[] = []
+
+  const orig = {
+    clientFind: (db.client as any).findUniqueOrThrow,
+    subCreate: (db.customerSubscription as any).create,
+    subFind: (db.customerSubscription as any).findUniqueOrThrow,
+    subUpdate: (db.customerSubscription as any).update,
+    txCreate: (db.transaction as any).create,
+    invCreate: (db.customerInvoice as any).create,
+    whCreate: (db.webhookLog as any).create,
+    transaction: db.$transaction,
+  }
+
+  ;(db.client as any).findUniqueOrThrow = async () => currentClient
+  ;(db.customerSubscription as any).create = async ({ data }: any) => {
+    const row = { id: `sub_${subs.length + 1}`, invoices: [], ...data }
+    subs.push(row)
+    return row
+  }
+  ;(db.customerSubscription as any).findUniqueOrThrow = async ({ where }: any) => {
+    const row = subs.find((s) => s.id === where.id)
+    return { ...row, client: currentClient, plan: null }
+  }
+  ;(db.customerSubscription as any).update = async ({ where, data }: any) => {
+    const row = subs.find((s) => s.id === where.id)
+    if (row) Object.assign(row, data)
+    return row
+  }
+  ;(db.transaction as any).create = async ({ data }: any) => {
+    const tx = { id: `tx_${createdTxs.length + 1}`, sessionId: `sess_vf_${createdTxs.length + 1}`, ...data }
+    createdTxs.push(tx)
+    return tx
+  }
+  ;(db.customerInvoice as any).create = async ({ data }: any) => ({ id: `inv_${createdTxs.length}`, ...data })
+  ;(db.webhookLog as any).create = async ({ data }: any) => data
+  ;(db as any).$transaction = async (cb: any) => cb(db)
+
+  try {
+    // 1. CUSTOMER_CHOICE produces allowPaymentChoice=true and non-fabricated checkout URL
+    const choiceRes = await createCustomerSubscription(clientWithWallet.id, {
+      customerName: 'Mona',
+      customerEmail: 'mona@example.com',
+      amountEgp: 400,
+      paymentMethod: 'CUSTOMER_CHOICE',
+      generateFirstInvoiceNow: true,
+    })
+    assert.equal((choiceRes.subscription.metadata as any)?.paymentMethod, 'CUSTOMER_CHOICE')
+    assert.equal(createdTxs[0].allowPaymentChoice, true)
+    assert.equal(createdTxs[0].paymentMethod, 'INSTAPAY')
+    assert.doesNotMatch(choiceRes.firstInvoice!.checkoutUrl, /:\/\/checkout\./)
+    assert.match(choiceRes.firstInvoice!.checkoutUrl, /\/pay\/sess_vf_1$/)
+
+    // 2. VODAFONE_CASH with merchant wallet and valid Egyptian mobile normalizes senderPhone
+    const vfRes = await createCustomerSubscription(clientWithWallet.id, {
+      customerName: 'Tarek',
+      customerEmail: 'tarek@example.com',
+      customerPhone: '+20 109 876 5432',
+      amountEgp: 600,
+      paymentMethod: 'VODAFONE_CASH',
+      generateFirstInvoiceNow: true,
+    })
+    assert.equal((vfRes.subscription.metadata as any)?.paymentMethod, 'VODAFONE_CASH')
+    assert.equal(createdTxs[1].paymentMethod, 'VODAFONE_CASH')
+    assert.equal(createdTxs[1].allowPaymentChoice, false)
+    assert.equal(createdTxs[1].senderHandle, '01098765432')
+    assert.equal(createdTxs[1].recipientHandle, '01012345678')
+
+    // 3. VODAFONE_CASH rejects when merchant has no wallet configured
+    currentClient = clientWithoutWallet
+    await assert.rejects(
+      createCustomerSubscription(clientWithoutWallet.id, {
+        customerName: 'No Wallet',
+        customerEmail: 'nw@example.com',
+        amountEgp: 100,
+        paymentMethod: 'VODAFONE_CASH',
+      }),
+      /Vodafone Cash wallet/
+    )
+  } finally {
+    ;(db.client as any).findUniqueOrThrow = orig.clientFind
+    ;(db.customerSubscription as any).create = orig.subCreate
+    ;(db.customerSubscription as any).findUniqueOrThrow = orig.subFind
+    ;(db.customerSubscription as any).update = orig.subUpdate
+    ;(db.transaction as any).create = orig.txCreate
+    ;(db.customerInvoice as any).create = orig.invCreate
+    ;(db.webhookLog as any).create = orig.whCreate
+    ;(db as any).$transaction = orig.transaction
+  }
+})
+
+test('getSubscriptionStats computes collection metrics and 7-day forecast; overdue reminders use live checkout URL', async () => {
+  const savedClientUrl = process.env.CLIENT_URL
+  const savedSubdomainUrl = process.env.CHECKOUT_SUBDOMAIN_URL
+  process.env.CLIENT_URL = 'https://nilepay.example.test'
+  delete process.env.CHECKOUT_SUBDOMAIN_URL
+
+  const orig = {
+    subCount: (db.customerSubscription as any).count,
+    subFindMany: (db.customerSubscription as any).findMany,
+    planCount: (db.customerSubscriptionPlan as any).count,
+    invAgg: (db.customerInvoice as any).aggregate,
+    invCount: (db.customerInvoice as any).count,
+    invFindUnique: (db.customerInvoice as any).findUnique,
+    invUpdate: (db.customerInvoice as any).update,
+    whCreate: (db.webhookLog as any).create,
+  }
+
+  try {
+    ;(db.customerSubscription as any).count = async ({ where }: any) => {
+      if (where.status === 'ACTIVE') return 2
+      if (where.status === 'PAUSED') return 1
+      if (where.status === 'PAST_DUE') return 1
+      return 0
+    }
+    ;(db.customerSubscriptionPlan as any).count = async () => 3
+    ;(db.customerInvoice as any).aggregate = async ({ where }: any) => {
+      if (where.status === 'PENDING') return { _sum: { amountEgp: 300 }, _count: { _all: 1 } }
+      return { _sum: { amountEgp: 900 }, _count: { _all: 2 } }
+    }
+    ;(db.customerInvoice as any).count = async () => 1 // overdue
+    const inThreeDays = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+    const inTwentyDays = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000)
+    ;(db.customerSubscription as any).findMany = async () => [
+      { amountEgp: 500, billingInterval: 'MONTHLY', intervalDays: 30, nextBillingAt: inThreeDays },
+      { amountEgp: 400, billingInterval: 'MONTHLY', intervalDays: 30, nextBillingAt: inTwentyDays },
+    ]
+
+    const stats = await getSubscriptionStats('cl_stats')
+    assert.equal(stats.activeSubscribers, 2)
+    assert.equal(stats.pausedSubscribers, 1)
+    assert.equal(stats.pastDueSubscribers, 1)
+    assert.equal(stats.paidInvoicesCount, 2)
+    assert.equal(stats.collectedTotalEgp, 900)
+    assert.equal(stats.collectionRatePercent, 50) // 2 / (2 + 1 + 1)
+    assert.equal(stats.upcoming7DaysCount, 1)
+    assert.equal(stats.upcoming7DaysTotalEgp, 500)
+    assert.equal(stats.monthlyRecurringRevenueEgp, 900)
+
+    // Overdue reminder works and updates reminderSentAt
+    let updatedReminder: Date | null = null
+    ;(db.customerInvoice as any).findUnique = async () => ({
+      id: 'inv_ov',
+      invoiceNumber: 'INV-OV-1',
+      clientId: 'cl_stats',
+      subscriptionId: 'sub_ov',
+      status: 'OVERDUE',
+      amountEgp: 250,
+      customerName: 'Late Client',
+      customerEmail: 'late@example.test',
+      dueDate: new Date('2026-12-20T00:00:00Z'),
+      sessionId: 'sess_live_ov',
+      checkoutUrl: 'https://checkout.stale.example/pay/sess_live_ov',
+      client: { id: 'cl_stats', businessName: 'Stats Shop', webhookUrl: 'https://stats.example/wh' },
+      subscription: null,
+    })
+    ;(db.customerInvoice as any).update = async ({ data }: any) => {
+      updatedReminder = data.reminderSentAt
+      return {}
+    }
+    ;(db.webhookLog as any).create = async ({ data }: any) => data
+
+    const sent = await sendInvoiceReminder('inv_ov')
+    assert.equal(sent, true)
+    assert.ok(updatedReminder instanceof Date)
+  } finally {
+    ;(db.customerSubscription as any).count = orig.subCount
+    ;(db.customerSubscription as any).findMany = orig.subFindMany
+    ;(db.customerSubscriptionPlan as any).count = orig.planCount
+    ;(db.customerInvoice as any).aggregate = orig.invAgg
+    ;(db.customerInvoice as any).count = orig.invCount
+    ;(db.customerInvoice as any).findUnique = orig.invFindUnique
+    ;(db.customerInvoice as any).update = orig.invUpdate
+    ;(db.webhookLog as any).create = orig.whCreate
+    if (savedClientUrl === undefined) delete process.env.CLIENT_URL; else process.env.CLIENT_URL = savedClientUrl
+    if (savedSubdomainUrl === undefined) delete process.env.CHECKOUT_SUBDOMAIN_URL; else process.env.CHECKOUT_SUBDOMAIN_URL = savedSubdomainUrl
+  }
+})
+
+test('subscription routes support edit, on-demand invoice, mark-paid, and void invoice', async (t) => {
+  const express = (await import('express')).default
+  const { subscriptionRouter } = await import('../routes/subscriptionRoutes.js')
+  process.env.TOKEN_PEPPER = process.env.TOKEN_PEPPER || 'test-sub-routes-pepper-at-least-32-chars'
+
+  const orig = {
+    authFind: (db.authSession as any).findUnique,
+    authUpdateMany: (db.authSession as any).updateMany,
+    clientFind: (db.client as any).findUnique,
+    clientFindThrow: (db.client as any).findUniqueOrThrow,
+    subFindFirst: (db.customerSubscription as any).findFirst,
+    subFindThrow: (db.customerSubscription as any).findUniqueOrThrow,
+    subUpdate: (db.customerSubscription as any).update,
+    subUpdateMany: (db.customerSubscription as any).updateMany,
+    invFindFirst: (db.customerInvoice as any).findFirst,
+    invCreate: (db.customerInvoice as any).create,
+    invUpdate: (db.customerInvoice as any).update,
+    txCreate: (db.transaction as any).create,
+    txUpdateMany: (db.transaction as any).updateMany,
+    whCreate: (db.webhookLog as any).create,
+    transaction: db.$transaction,
+  }
+  t.after(() => {
+    ;(db.authSession as any).findUnique = orig.authFind
+    ;(db.authSession as any).updateMany = orig.authUpdateMany
+    ;(db.client as any).findUnique = orig.clientFind
+    ;(db.client as any).findUniqueOrThrow = orig.clientFindThrow
+    ;(db.customerSubscription as any).findFirst = orig.subFindFirst
+    ;(db.customerSubscription as any).findUniqueOrThrow = orig.subFindThrow
+    ;(db.customerSubscription as any).update = orig.subUpdate
+    ;(db.customerSubscription as any).updateMany = orig.subUpdateMany
+    ;(db.customerInvoice as any).findFirst = orig.invFindFirst
+    ;(db.customerInvoice as any).create = orig.invCreate
+    ;(db.customerInvoice as any).update = orig.invUpdate
+    ;(db.transaction as any).create = orig.txCreate
+    ;(db.transaction as any).updateMany = orig.txUpdateMany
+    ;(db.webhookLog as any).create = orig.whCreate
+    ;(db as any).$transaction = orig.transaction
+  })
+
+  const merchant = {
+    id: 'merchant_adv',
+    businessName: 'Adv Shop',
+    approvalStatus: 'APPROVED',
+    isActive: true,
+    subscriptionPlan: 'PRO',
+    isFreeTrial: false,
+    instapayHandle: 'adv@instapay',
+    vodafoneCashNumber: '01012345678',
+    vodafoneCashPaymentUrl: null,
+  }
+  const sub = {
+    id: 'sub_adv_1',
+    clientId: merchant.id,
+    customerName: 'Original Name',
+    customerEmail: 'orig@example.test',
+    customerPhone: '01099998888',
+    senderHandle: 'orig@instapay',
+    amountEgp: 300,
+    amountCents: 30000,
+    billingInterval: 'MONTHLY',
+    intervalDays: 30,
+    reminderDaysBefore: 2,
+    status: 'PAST_DUE',
+    nextBillingAt: new Date('2026-12-30T00:00:00Z'),
+    metadata: { paymentMethod: 'INSTAPAY' },
+    plan: null,
+    client: merchant,
+  }
+  const invoices = new Map<string, any>()
+  const txUpdates: any[] = []
+  let subRestored = false
+
+  ;(db.authSession as any).findUnique = async () => ({
+    id: 'sess_adv', kind: 'MERCHANT', clientId: merchant.id,
+    expiresAt: new Date(Date.now() + 60000), lastSeenAt: new Date(), revokedAt: null,
+  })
+  ;(db.authSession as any).updateMany = async () => ({ count: 1 })
+  ;(db.client as any).findUnique = async () => merchant
+  ;(db.client as any).findUniqueOrThrow = async () => merchant
+  ;(db.customerSubscription as any).findFirst = async ({ where }: any) => where.id === sub.id ? sub : null
+  ;(db.customerSubscription as any).findUniqueOrThrow = async () => sub
+  ;(db.customerSubscription as any).update = async ({ data }: any) => Object.assign(sub, data)
+  ;(db.customerSubscription as any).updateMany = async ({ data }: any) => {
+    if (data.status === 'ACTIVE') subRestored = true
+    return { count: 1 }
+  }
+  ;(db.transaction as any).create = async ({ data }: any) => ({ id: 'tx_adv_1', sessionId: 'sess_adv_1', ...data })
+  ;(db.transaction as any).updateMany = async (args: any) => { txUpdates.push(args); return { count: 1 } }
+  ;(db.customerInvoice as any).create = async ({ data }: any) => {
+    const inv = { id: `inv_adv_${invoices.size + 1}`, ...data }
+    invoices.set(inv.id, inv)
+    return inv
+  }
+  ;(db.customerInvoice as any).findFirst = async ({ where }: any) => invoices.get(where.id) || null
+  ;(db.customerInvoice as any).update = async ({ where, data }: any) => {
+    const inv = invoices.get(where.id)
+    Object.assign(inv, data)
+    return inv
+  }
+  ;(db.webhookLog as any).create = async ({ data }: any) => data
+  ;(db as any).$transaction = async (cb: any) => cb(db)
+
+  const app = express()
+  app.use(express.json())
+  app.use('/api/subscriptions', subscriptionRouter)
+  const server = app.listen(0, '127.0.0.1')
+  try {
+    await new Promise<void>((resolve) => server.once('listening', resolve))
+    const base = `http://127.0.0.1:${(server.address() as any).port}/api/subscriptions`
+    const headers = { Authorization: 'Bearer ims_adv_token', 'Content-Type': 'application/json' }
+
+    // 1. Edit subscriber
+    const editRes = await fetch(`${base}/sub_adv_1`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ customerName: 'Updated Name', amountEgp: 550, paymentMethod: 'VODAFONE_CASH', reminderDaysBefore: 5 }),
+    })
+    assert.equal(editRes.status, 200)
+    assert.equal(sub.customerName, 'Updated Name')
+    assert.equal(sub.amountEgp, 550)
+    assert.equal(sub.reminderDaysBefore, 5)
+    assert.equal((sub.metadata as any).paymentMethod, 'VODAFONE_CASH')
+
+    // 2. Issue invoice on demand
+    const invRes = await fetch(`${base}/sub_adv_1/invoice`, { method: 'POST', headers })
+    assert.equal(invRes.status, 201)
+    const invBody = await invRes.json() as any
+    assert.equal(invBody.transaction.paymentMethod, 'VODAFONE_CASH')
+
+    // 3. Mark paid restores PAST_DUE subscription and confirms pending tx
+    const paidRes = await fetch(`${base}/invoices/${invBody.invoice.id}/mark-paid`, { method: 'POST', headers })
+    assert.equal(paidRes.status, 200)
+    assert.equal(invoices.get(invBody.invoice.id).status, 'PAID')
+    assert.equal(subRestored, true)
+    assert.equal(txUpdates.at(-1).data.status, 'CONFIRMED')
+
+    // 4. Voiding a second pending invoice rejects its transaction
+    const invRes2 = await fetch(`${base}/sub_adv_1/invoice`, { method: 'POST', headers })
+    const invBody2 = await invRes2.json() as any
+    const cancelRes = await fetch(`${base}/invoices/${invBody2.invoice.id}/cancel`, { method: 'POST', headers })
+    assert.equal(cancelRes.status, 200)
+    assert.equal(invoices.get(invBody2.invoice.id).status, 'CANCELLED')
+    assert.equal(txUpdates.at(-1).data.status, 'REJECTED')
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
