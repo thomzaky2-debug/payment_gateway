@@ -80,7 +80,7 @@ test('subscription plans and customer subscriptions validate inputs and generate
         id: clientId,
         businessName: 'Acme SaaS',
         instapayHandle: 'acme@instapay',
-        instapayPaymentUrl: 'https://ipn.eg/S/acme/instapay/TOKEN123',
+        instapayPaymentUrl: '  https://ipn.eg/S/acme/instapay/TOKEN123  ',
         webhookUrl: 'https://acme.example/webhook',
       },
       plan: plans.find((p) => p.id === sub.planId) || null,
@@ -153,6 +153,7 @@ test('subscription plans and customer subscriptions validate inputs and generate
     assert.equal(invoice.amountEgp, 350.0)
     assert.equal(invoice.status, 'PENDING')
     assert.equal(transaction.amountEgp, 350.0)
+    assert.equal(transaction.deepLinkUrl, 'https://ipn.eg/S/acme/instapay/TOKEN123')
     assert.match(checkoutUrl, /\/pay\/sess_/)
 
     // 5. Verify webhook outbox was enqueued with subscription.invoice_created

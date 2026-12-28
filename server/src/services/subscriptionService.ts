@@ -212,11 +212,12 @@ export async function generateInvoiceForSubscription(
     const dueDate = new Date(now.getTime() + Math.max(1, sub.intervalDays) * 24 * 60 * 60 * 1000)
 
     // Build InstaPay deep link for this merchant
-    let deepLinkUrl = `https://ipn.eg/S/${encodeURIComponent(client.instapayHandle || 'merchant')}/instapay`
+    const safeHandleLocal = encodeURIComponent((client.instapayHandle || 'merchant').replace(/@instapay$/i, ''))
+    let deepLinkUrl = `https://ipn.eg/S/${safeHandleLocal}/instapay`
     if (client.instapayPaymentUrl) {
       const parsed = parseInstaPayPaymentLink(client.instapayPaymentUrl)
       if (parsed) {
-        deepLinkUrl = client.instapayPaymentUrl
+        deepLinkUrl = parsed.paymentUrl
       }
     }
 

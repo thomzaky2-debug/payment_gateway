@@ -664,9 +664,29 @@ export function CheckoutPayPage() {
     );
   }
 
+  const trimmedDeepLink = (checkout.deepLinkUrl || '').trim();
+  const instaPayQrLink = /^https:\/\/ipn\.eg\/S\/[^/?#\s]+\/instapay\/[^/?#\s]+\/?$/i.test(trimmedDeepLink)
+    ? trimmedDeepLink
+    : '';
+  const vodafoneQrLink = /^https:\/\/vf\.eg\/vfcash\?id=mt&qrId=[A-Za-z0-9_-]{1,128}$/.test(trimmedDeepLink)
+    ? trimmedDeepLink
+    : '';
+  const qrData = instaPayQrLink || checkout.recipientHandle;
+  const qrIsDeepLink = Boolean(instaPayQrLink);
+  const trimmedDeepLink = (checkout.deepLinkUrl || '').trim();
+  const instaPayQrLink = /^https:\/\/ipn\.eg\/S\/[^/?#\s]+\/instapay\/[^/?#\s]+\/?$/i.test(trimmedDeepLink)
+    ? trimmedDeepLink
+    : '';
+  const qrData = instaPayQrLink || checkout.recipientHandle;
+  const qrIsDeepLink = Boolean(instaPayQrLink);
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=12&data=${encodeURIComponent(
-    checkout.recipientHandle
+    qrData
   )}`;
+  const vodafoneQrImageUrl = vodafoneQrLink
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=12&data=${encodeURIComponent(
+        vodafoneQrLink
+      )}`
+    : '';
 
   const isBundle =
     checkout.purpose === 'SUBSCRIPTION' &&
@@ -684,6 +704,11 @@ export function CheckoutPayPage() {
     !checkout.requiresSenderHandle &&
     Boolean(checkout.senderHandle) &&
     checkout.senderHandle !== 'pending@instapay';
+  const showVodafoneQr =
+    checkout.paymentMethod === 'VODAFONE_CASH' &&
+    checkout.status !== 'REJECTED' &&
+    payerConfirmed &&
+    Boolean(vodafoneQrLink);
 
   return (
     <div
@@ -1651,8 +1676,9 @@ export function CheckoutPayPage() {
                 </div>
               )}
               {checkout.paymentMethod === 'VODAFONE_CASH' || (checkout.canChoosePaymentMethod && chooseVodafone) ? (
+                <>
                 <section style={{
-                  gridColumn: '1 / -1',
+                  gridColumn: showVodafoneQr ? undefined : '1 / -1',
                   background: bgCard,
                   border: `1px solid ${borderCard}`,
                   borderRadius: '20px',
@@ -1736,8 +1762,8 @@ export function CheckoutPayPage() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                          {/^https:\/\/vf\.eg\/vfcash\?id=mt&qrId=[A-Za-z0-9_-]{1,128}$/.test(checkout.deepLinkUrl) && (
-                            <a href={checkout.deepLinkUrl} target="_blank" rel="noopener noreferrer"
+                          {vodafoneQrLink && (
+                            <a href={vodafoneQrLink} target="_blank" rel="noopener noreferrer"
                               style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 16px', background: '#E60000', color: '#fff',
                                 fontWeight: 700, fontSize: '13.5px', borderRadius: '10px', textDecoration: 'none' }}>
                               <ExternalLink size={15} />
@@ -1761,6 +1787,147 @@ export function CheckoutPayPage() {
                     </>
                   )}
                 </section>
+                {showVodafoneQr && (
+                  <div
+                    style={{
+                      backgroundColor: bgCard,
+                      borderRadius: '20px',
+                      border: `1px solid ${borderCard}`,
+                      padding: '24px',
+                      boxShadow: isDark ? '0 10px 25px rgba(0,0,0,0.4)' : '0 10px 20px rgba(0,0,0,0.04)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        backgroundColor: isDark ? 'rgba(230, 0, 0, 0.16)' : '#fee2e2',
+                        color: isDark ? '#f87171' : '#dc2626',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        marginBottom: '12px',
+                      }}
+                    >
+                      <QrCode size={13} />
+                      <span>{isRtl ? 'المسح السريع لفودافون كاش' : 'Vodafone Cash QR Scanner'}</span>
+                    </div>
+
+                    <h3 style={{ fontSize: '18px', fontWeight: 800, margin: '0 0 4px 0', color: textPrimary }}>
+                      {isRtl ? 'امسح الرمز للتحويل عبر فودافون كاش' : 'Scan to Pay via Vodafone Cash'}
+                    </h3>
+                    <p style={{ fontSize: '12px', color: textSecondary, margin: '0 0 20px 0' }}>
+                      {isRtl ? 'افتح تطبيق أنا فودافون أو كاميرا الهاتف لمسح الكود' : 'Scan with Ana Vodafone app or your phone camera'}
+                    </p>
+
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        padding: '16px',
+                        borderRadius: '20px',
+                        boxShadow: '0 10px 30px rgba(0,0,0,0.15)',
+                        position: 'relative',
+                        marginBottom: '20px',
+                        border: '1px solid rgba(230, 0, 0, 0.18)',
+                      }}
+                    >
+                      <img
+                        src={vodafoneQrImageUrl}
+                        alt="Vodafone Cash QR Code"
+                        style={{
+                          width: '210px',
+                          height: '210px',
+                          borderRadius: '12px',
+                          display: 'block',
+                        }}
+                      />
+                    </div>
+
+                    <div
+                      style={{
+                        width: '100%',
+                        backgroundColor: bgSubCard,
+                        border: `1px solid ${borderCard}`,
+                        borderRadius: '12px',
+                        padding: '10px 14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        marginBottom: '16px',
+                      }}
+                    >
+                      <div style={{ textAlign: isRtl ? 'right' : 'left', overflow: 'hidden', minWidth: 0, flex: 1 }}>
+                        <span style={{ fontSize: '10px', color: textSecondary, textTransform: 'uppercase', display: 'block' }}>
+                          {isRtl ? 'رابط فودافون كاش الممسوح' : 'SCANNED VODAFONE CASH LINK'}
+                        </span>
+                        <span
+                          dir="ltr"
+                          title={vodafoneQrLink}
+                          style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, color: textPrimary, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'block' }}
+                        >
+                          {vodafoneQrLink}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(vodafoneQrLink, 'vf-qr-link')}
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          backgroundColor: isDark ? '#1e293b' : '#e2e8f0',
+                          border: 'none',
+                          color: textPrimary,
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {copied === 'vf-qr-link' ? (isRtl ? 'تم!' : 'Copied!') : (isRtl ? 'نسخ' : 'Copy')}
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        width: '100%',
+                        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
+                        border: isDark ? '1px solid rgba(16, 185, 129, 0.2)' : '1px solid #bbf7d0',
+                        borderRadius: '12px',
+                        padding: '12px 14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        textAlign: isRtl ? 'right' : 'left',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '10px',
+                          height: '10px',
+                          borderRadius: '50%',
+                          backgroundColor: BRAND.green,
+                          boxShadow: `0 0 8px ${BRAND.green}`,
+                          animation: 'pulseGreen 2s ease-in-out infinite',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div style={{ fontSize: '11px', color: isDark ? '#86efac' : '#166534', lineHeight: 1.4 }}>
+                        <strong>{isRtl ? 'نظام التحقق اللحظي نشط: ' : 'Live Verification Active: '}</strong>
+                        {isRtl
+                          ? 'فور إتمام التحويل، ستتحدث هذه الصفحة تلقائياً دون الحاجة لإعادة التحميل.'
+                          : 'This screen updates automatically within 3 seconds of completing the transfer.'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                </>
               ) : <>
               {/* ─── Column 1: Payment Steps & Account Input ─── */}
               <div
@@ -2046,6 +2213,8 @@ export function CheckoutPayPage() {
                       style={{
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
                         padding: '10px 14px',
                         borderRadius: '10px',
                         backgroundColor: bgBox,
@@ -2059,10 +2228,34 @@ export function CheckoutPayPage() {
                           fontSize: '13px',
                           color: textPrimary,
                           userSelect: 'all',
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
                         }}
                       >
                         {checkout.recipientHandle}
                       </span>
+                      <button
+                        onClick={() => copyToClipboard(checkout.recipientHandle, 'ipa')}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          backgroundColor: isDark ? '#1e293b' : '#e2e8f0',
+                          border: 'none',
+                          color: textPrimary,
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Copy size={12} />
+                        <span>{copied === 'ipa' ? (isRtl ? 'تم النسخ' : 'Copied!') : (isRtl ? 'نسخ' : 'Copy')}</span>
+                      </button>
                     </div>
                   </div>
 
@@ -2220,19 +2413,26 @@ export function CheckoutPayPage() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: '10px',
                     marginBottom: '16px',
                   }}
                 >
-                  <div style={{ textAlign: isRtl ? 'right' : 'left', overflow: 'hidden' }}>
+                  <div style={{ textAlign: isRtl ? 'right' : 'left', overflow: 'hidden', minWidth: 0, flex: 1 }}>
                     <span style={{ fontSize: '10px', color: textSecondary, textTransform: 'uppercase', display: 'block' }}>
-                      {isRtl ? 'العنوان الممسوح' : 'SCANNED IPA'}
+                      {qrIsDeepLink
+                        ? (isRtl ? 'رابط إنستاباي الممسوح' : 'SCANNED INSTAPAY LINK')
+                        : (isRtl ? 'العنوان الممسوح' : 'SCANNED IPA')}
                     </span>
-                    <span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, color: textPrimary, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'block' }}>
-                      {checkout.recipientHandle}
+                    <span
+                      dir="ltr"
+                      title={qrData}
+                      style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, color: textPrimary, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', display: 'block' }}
+                    >
+                      {qrData}
                     </span>
                   </div>
                   <button
-                    onClick={() => copyToClipboard(checkout.recipientHandle, 'qr-handle')}
+                    onClick={() => copyToClipboard(qrData, 'qr-handle')}
                     style={{
                       padding: '6px 10px',
                       borderRadius: '6px',
