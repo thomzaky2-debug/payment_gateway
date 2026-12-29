@@ -80,12 +80,23 @@ export async function createCustomerSubscriptionPlan(
   })
 }
 
+export function hasMerchantInstaPay(client: {
+  instapayHandle?: string | null
+  instapayPaymentUrl?: string | null
+}): boolean {
+  const url = String(client.instapayPaymentUrl || '').trim()
+  if (url) return true
+  const handle = String(client.instapayHandle || '').trim()
+  return Boolean(handle && !/^pending_/i.test(handle) && handle.toLowerCase() !== 'pending@instapay')
+}
+
 export async function createCustomerSubscription(
   clientId: string,
   data: {
     customerName: string
     customerEmail: string
     customerPhone?: string
+    vodafoneCashWallet?: string
     senderHandle?: string
     paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
     planId?: string
@@ -110,20 +121,42 @@ export async function createCustomerSubscription(
     throw new Error('Customer name is required')
   }
 
+  const hasInstaPay = hasMerchantInstaPay(client)
+  const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
+  if (!hasInstaPay && !hasVodafone) {
+    throw new Error('Configure InstaPay or Vodafone Cash in Settings before creating subscriptions.')
+  }
+
   const requestedMethod = String(data.paymentMethod || '').trim().toUpperCase()
   let resolvedMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
   if (requestedMethod === 'VODAFONE_CASH') {
-    if (!client.vodafoneCashNumber) {
+    if (!hasVodafone) {
       throw new Error('Configure your Vodafone Cash wallet in Settings before creating Vodafone Cash subscriptions.')
-    }
-    if (data.customerPhone && String(data.customerPhone).trim() && !normalizeEgyptMobile(data.customerPhone)) {
-      throw new Error('Enter a valid Egyptian mobile number for Vodafone Cash.')
     }
     resolvedMethod = 'VODAFONE_CASH'
   } else if (requestedMethod === 'INSTAPAY') {
+    if (!hasInstaPay) {
+      throw new Error('Configure your InstaPay payment link in Settings before creating InstaPay subscriptions.')
+    }
     resolvedMethod = 'INSTAPAY'
+  } else if (requestedMethod === 'CUSTOMER_CHOICE') {
+    if (!hasInstaPay || !hasVodafone) {
+      throw new Error('Configure both InstaPay and Vodafone Cash in Settings to enable customer payment choice.')
+    }
+    resolvedMethod = 'CUSTOMER_CHOICE'
   } else {
-    resolvedMethod = client.vodafoneCashNumber ? 'CUSTOMER_CHOICE' : 'INSTAPAY'
+    resolvedMethod = hasInstaPay && hasVodafone ? 'CUSTOMER_CHOICE' : hasInstaPay ? 'INSTAPAY' : 'VODAFONE_CASH'
+  }
+
+  const rawVfWallet = data.vodafoneCashWallet !== undefined && data.vodafoneCashWallet !== null
+    ? String(data.vodafoneCashWallet).trim()
+    : ''
+  let normalizedVfWallet: string | null = null
+  if (rawVfWallet) {
+    normalizedVfWallet = normalizeEgyptMobile(rawVfWallet)
+    if (!normalizedVfWallet) {
+      throw new Error('Enter a valid Egyptian mobile number for the customer Vodafone Cash wallet.')
+    }
   }
 
   let finalAmountEgp = 0
@@ -177,6 +210,7 @@ export async function createCustomerSubscription(
       metadata: {
         ...(data.metadata && typeof data.metadata === 'object' ? data.metadata : {}),
         paymentMethod: resolvedMethod,
+        vodafoneCashWallet: normalizedVfWallet,
       },
     },
     include: { plan: true },
@@ -222,23 +256,32 @@ export async function generateInvoiceForSubscription(
     }
 
     // 1. Create checkout Transaction for this invoice respecting payment method preference
+    const hasInstaPay = hasMerchantInstaPay(client)
+    const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
     const storedMethod = String((sub.metadata as any)?.paymentMethod || '').trim().toUpperCase()
-    const preferredMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' =
-      storedMethod === 'VODAFONE_CASH' || storedMethod === 'INSTAPAY' || storedMethod === 'CUSTOMER_CHOICE'
-        ? (storedMethod as 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH')
-        : (client.vodafoneCashNumber ? 'CUSTOMER_CHOICE' : 'INSTAPAY')
+    const defaultMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' =
+      hasInstaPay && hasVodafone ? 'CUSTOMER_CHOICE' : hasInstaPay ? 'INSTAPAY' : 'VODAFONE_CASH'
+
+    let preferredMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' = defaultMethod
+    if (storedMethod === 'VODAFONE_CASH' && hasVodafone) {
+      preferredMethod = 'VODAFONE_CASH'
+    } else if (storedMethod === 'INSTAPAY' && hasInstaPay) {
+      preferredMethod = 'INSTAPAY'
+    } else if (storedMethod === 'CUSTOMER_CHOICE' && hasInstaPay && hasVodafone) {
+      preferredMethod = 'CUSTOMER_CHOICE'
+    }
 
     let txData: {
       paymentMethod: 'INSTAPAY' | 'VODAFONE_CASH'
-      paymentMethodSelectedAt?: Date
+      paymentMethodSelectedAt?: Date | null
       allowPaymentChoice: boolean
       senderHandle: string
       recipientHandle: string
       deepLinkUrl: string
     }
 
-    if (preferredMethod === 'VODAFONE_CASH' && client.vodafoneCashNumber) {
-      const senderPhone = normalizeEgyptMobile(sub.customerPhone || sub.senderHandle)
+    if (preferredMethod === 'VODAFONE_CASH' && hasVodafone) {
+      const senderPhone = normalizeEgyptMobile((sub.metadata as any)?.vodafoneCashWallet)
       const vfLink = parseVodafoneCashPaymentLink(client.vodafoneCashPaymentUrl) ?? ''
       if (senderPhone) {
         txData = {
@@ -246,19 +289,20 @@ export async function generateInvoiceForSubscription(
           paymentMethodSelectedAt: now,
           allowPaymentChoice: false,
           senderHandle: senderPhone,
-          recipientHandle: client.vodafoneCashNumber,
+          recipientHandle: client.vodafoneCashNumber!,
           deepLinkUrl: vfLink,
         }
       } else {
         txData = {
-          paymentMethod: 'INSTAPAY',
-          allowPaymentChoice: true,
-          senderHandle: 'pending@instapay',
-          recipientHandle: client.instapayHandle || 'merchant@instapay',
-          deepLinkUrl,
+          paymentMethod: 'VODAFONE_CASH',
+          paymentMethodSelectedAt: null,
+          allowPaymentChoice: false,
+          senderHandle: 'pending@vodafone',
+          recipientHandle: client.vodafoneCashNumber!,
+          deepLinkUrl: vfLink,
         }
       }
-    } else if (preferredMethod === 'CUSTOMER_CHOICE' && client.vodafoneCashNumber) {
+    } else if (preferredMethod === 'CUSTOMER_CHOICE' && hasInstaPay && hasVodafone) {
       txData = {
         paymentMethod: 'INSTAPAY',
         allowPaymentChoice: true,

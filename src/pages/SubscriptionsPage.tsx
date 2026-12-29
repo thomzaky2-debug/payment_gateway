@@ -113,6 +113,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   const [subCustomerName, setSubCustomerName] = useState('');
   const [subCustomerEmail, setSubCustomerEmail] = useState('');
   const [subCustomerPhone, setSubCustomerPhone] = useState('');
+  const [subVodafoneWallet, setSubVodafoneWallet] = useState('');
   const [subSenderHandle, setSubSenderHandle] = useState('');
   const [subPaymentMethod, setSubPaymentMethod] = useState<'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
   const [subPlanId, setSubPlanId] = useState('');
@@ -128,6 +129,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   const [editSubName, setEditSubName] = useState('');
   const [editSubEmail, setEditSubEmail] = useState('');
   const [editSubPhone, setEditSubPhone] = useState('');
+  const [editSubVodafoneWallet, setEditSubVodafoneWallet] = useState('');
   const [editSubSenderHandle, setEditSubSenderHandle] = useState('');
   const [editSubPaymentMethod, setEditSubPaymentMethod] = useState<'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
   const [editSubAmount, setEditSubAmount] = useState('');
@@ -158,13 +160,28 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
     if (showToast) showToast('success', isRtl ? 'تم النسخ إلى الحافظة' : 'Copied to clipboard');
   };
 
-  const hasVodafoneWallet = Boolean(platformClient?.vodafoneCashNumber && String(platformClient.vodafoneCashNumber).trim());
+  const hasInstaPay = Boolean(
+    (platformClient?.instapayPaymentUrl && String(platformClient.instapayPaymentUrl).trim()) ||
+    (platformClient?.instapayHandle &&
+      String(platformClient.instapayHandle).trim() &&
+      !/^pending_/i.test(String(platformClient.instapayHandle).trim()) &&
+      String(platformClient.instapayHandle).trim().toLowerCase() !== 'pending@instapay')
+  );
+  const hasVodafoneWallet = Boolean(
+    platformClient?.vodafoneCashNumber && String(platformClient.vodafoneCashNumber).trim()
+  );
+  const defaultPaymentMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' =
+    hasInstaPay && hasVodafoneWallet
+      ? 'CUSTOMER_CHOICE'
+      : hasVodafoneWallet && !hasInstaPay
+      ? 'VODAFONE_CASH'
+      : 'INSTAPAY';
 
   useEffect(() => {
     if (showNewSubModal) {
-      setSubPaymentMethod(hasVodafoneWallet ? 'CUSTOMER_CHOICE' : 'INSTAPAY');
+      setSubPaymentMethod(defaultPaymentMethod);
     }
-  }, [showNewSubModal, hasVodafoneWallet]);
+  }, [showNewSubModal, defaultPaymentMethod]);
 
   useEffect(() => {
     if (!selectedSubscriber?.id) {
@@ -271,6 +288,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
           ...(sessionClient || {}),
           ...(merchantSettings
             ? {
+                instapayHandle: merchantSettings.instapayHandle ?? sessionClient?.instapayHandle ?? null,
+                instapayPaymentUrl: merchantSettings.instapayPaymentUrl ?? sessionClient?.instapayPaymentUrl ?? null,
                 vodafoneCashNumber: merchantSettings.vodafoneCashNumber ?? sessionClient?.vodafoneCashNumber ?? null,
                 vodafoneCashPaymentUrl: merchantSettings.vodafoneCashPaymentUrl ?? sessionClient?.vodafoneCashPaymentUrl ?? null,
               }
@@ -440,7 +459,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         customerName: subCustomerName.trim(),
         customerEmail: subCustomerEmail.trim(),
         customerPhone: subCustomerPhone.trim() || undefined,
-        senderHandle: subSenderHandle.trim() || undefined,
+        vodafoneCashWallet: subPaymentMethod !== 'INSTAPAY' ? subVodafoneWallet.trim() || undefined : undefined,
+        senderHandle: subPaymentMethod !== 'VODAFONE_CASH' ? subSenderHandle.trim() || undefined : undefined,
         paymentMethod: subPaymentMethod,
         planId: subPlanId || undefined,
         amountEgp: subCustomAmount ? parseFloat(subCustomAmount) : undefined,
@@ -465,6 +485,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         setSubCustomerName('');
         setSubCustomerEmail('');
         setSubCustomerPhone('');
+        setSubVodafoneWallet('');
         setSubSenderHandle('');
         setSubPlanId('');
         setSubCustomAmount('');
@@ -546,12 +567,15 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
     setEditSubName(sub.customerName || '');
     setEditSubEmail(sub.customerEmail || '');
     setEditSubPhone(sub.customerPhone || '');
+    setEditSubVodafoneWallet(sub.metadata?.vodafoneCashWallet || '');
     setEditSubSenderHandle(sub.senderHandle || '');
     const storedMethod = String(sub.metadata?.paymentMethod || '').toUpperCase();
     setEditSubPaymentMethod(
-      storedMethod === 'VODAFONE_CASH' || storedMethod === 'INSTAPAY' || storedMethod === 'CUSTOMER_CHOICE'
+      (storedMethod === 'VODAFONE_CASH' && hasVodafoneWallet) ||
+      (storedMethod === 'INSTAPAY' && hasInstaPay) ||
+      (storedMethod === 'CUSTOMER_CHOICE' && hasInstaPay && hasVodafoneWallet)
         ? (storedMethod as 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH')
-        : hasVodafoneWallet ? 'CUSTOMER_CHOICE' : 'INSTAPAY'
+        : defaultPaymentMethod
     );
     setEditSubAmount(String(sub.amountEgp ?? ''));
     setEditSubInterval(sub.billingInterval || 'MONTHLY');
@@ -570,6 +594,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         customerName: editSubName.trim(),
         customerEmail: editSubEmail.trim(),
         customerPhone: editSubPhone.trim(),
+        vodafoneCashWallet: editSubVodafoneWallet.trim(),
         senderHandle: editSubSenderHandle.trim(),
         paymentMethod: editSubPaymentMethod,
         amountEgp: parseFloat(editSubAmount),
@@ -2314,6 +2339,22 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     {selectedSubscriber.senderHandle || '—'}
                   </strong>
                 </div>
+                {selectedSubscriber.customerPhone && (
+                  <div>
+                    <span style={{ color: textSecondary, fontSize: '11px', display: 'block' }}>{isRtl ? 'هاتف واتساب:' : 'WhatsApp Phone:'}</span>
+                    <strong dir="ltr" style={{ color: textPrimary, fontFamily: 'monospace' }}>
+                      {selectedSubscriber.customerPhone}
+                    </strong>
+                  </div>
+                )}
+                {selectedSubscriber.metadata?.vodafoneCashWallet && (
+                  <div>
+                    <span style={{ color: textSecondary, fontSize: '11px', display: 'block' }}>{isRtl ? 'محفظة فودافون كاش:' : 'Vodafone Cash Wallet:'}</span>
+                    <strong dir="ltr" style={{ color: isDark ? '#f87171' : '#dc2626', fontFamily: 'monospace' }}>
+                      {selectedSubscriber.metadata.vodafoneCashWallet}
+                    </strong>
+                  </div>
+                )}
                 <div>
                   <span style={{ color: textSecondary, fontSize: '11px', display: 'block' }}>{isRtl ? 'الفوترة القادمة:' : 'Next Billing:'}</span>
                   <strong style={{ color: textPrimary, fontFamily: 'monospace' }}>
@@ -2552,8 +2593,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
                   {(
                     [
-                      { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !hasVodafoneWallet },
-                      { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: false },
+                      { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !(hasInstaPay && hasVodafoneWallet) },
+                      { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: !hasInstaPay },
                       { id: 'VODAFONE_CASH', label: isRtl ? 'فودافون كاش' : 'Vodafone Cash', disabled: !hasVodafoneWallet },
                     ] as const
                   ).map((opt) => {
@@ -2597,11 +2638,19 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     );
                   })}
                 </div>
-                {!hasVodafoneWallet && (
-                  <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: textSecondary }}>
-                    {isRtl
-                      ? 'لتفعيل فودافون كاش للاشتراكات، أضف رقم محفظتك في صفحة الإعدادات.'
-                      : 'Add your Vodafone Cash wallet number in Settings to enable Vodafone Cash subscriptions.'}
+                {(!hasInstaPay || !hasVodafoneWallet) && (
+                  <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: !hasInstaPay && !hasVodafoneWallet ? '#ef4444' : textSecondary }}>
+                    {!hasInstaPay && !hasVodafoneWallet
+                      ? (isRtl
+                          ? 'يرجى إعداد إنستاباي أو فودافون كاش في صفحة الإعدادات قبل إنشاء اشتراكات.'
+                          : 'Configure InstaPay or Vodafone Cash in Settings before creating subscriptions.')
+                      : !hasVodafoneWallet
+                      ? (isRtl
+                          ? 'لتفعيل فودافون كاش أو خيار الدفعين، أضف رقم محفظتك في صفحة الإعدادات.'
+                          : 'Add your Vodafone Cash wallet number in Settings to enable Vodafone Cash or Both.')
+                      : (isRtl
+                          ? 'لتفعيل إنستاباي أو خيار الدفعين، أضف رابط إنستاباي في صفحة الإعدادات.'
+                          : 'Add your InstaPay payment link in Settings to enable InstaPay or Both.')}
                   </p>
                 )}
               </div>
@@ -2609,33 +2658,65 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
-                    {subPaymentMethod === 'VODAFONE_CASH'
-                      ? (isRtl ? 'رقم محفظة فودافون كاش (واتساب)' : 'Vodafone Cash Phone (WhatsApp)')
-                      : (isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)')}
+                    {isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)'}
                   </label>
                   <input
                     type="text"
                     placeholder="010XXXXXXXX"
+                    dir="ltr"
                     value={subCustomerPhone}
                     onChange={(e) => setSubCustomerPhone(e.target.value)}
                     style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
                   />
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
-                    {subPaymentMethod === 'VODAFONE_CASH'
-                      ? (isRtl ? 'عنوان إنستاباي (اختياري)' : 'InstaPay Handle (optional)')
-                      : (isRtl ? 'عنوان إنستاباي للعميل للمطابقة' : 'Customer InstaPay Handle')}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="customer@instapay"
-                    value={subSenderHandle}
-                    onChange={(e) => setSubSenderHandle(e.target.value)}
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none', fontFamily: 'monospace' }}
-                  />
-                </div>
+                {subPaymentMethod !== 'VODAFONE_CASH' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                      {isRtl ? 'عنوان إنستاباي للعميل للمطابقة' : 'Customer InstaPay Handle'}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="customer@instapay"
+                      dir="ltr"
+                      value={subSenderHandle}
+                      onChange={(e) => setSubSenderHandle(e.target.value)}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none', fontFamily: 'monospace' }}
+                    />
+                  </div>
+                )}
+
+                {subPaymentMethod !== 'INSTAPAY' && (
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '6px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700, color: textSecondary }}>
+                        {isRtl ? 'محفظة فودافون كاش للعميل' : 'Customer Vodafone Cash Wallet'}
+                      </label>
+                      {subCustomerPhone.trim() && subCustomerPhone.trim() !== subVodafoneWallet.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSubVodafoneWallet(subCustomerPhone.trim())}
+                          style={{ padding: '2px 7px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: isDark ? '#38bdf8' : '#0284c7', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                        >
+                          {isRtl ? 'نفس رقم واتساب' : 'Same as WhatsApp'}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="tel"
+                      placeholder="010XXXXXXXX"
+                      dir="ltr"
+                      value={subVodafoneWallet}
+                      onChange={(e) => setSubVodafoneWallet(e.target.value)}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none', fontFamily: 'monospace' }}
+                    />
+                    <p style={{ margin: '4px 0 0 0', fontSize: '10.5px', color: textSecondary }}>
+                      {isRtl
+                        ? 'اتركه فارغاً إذا كان مختلفاً عن واتساب أو ليدخله العميل عند الدفع'
+                        : 'Leave blank if different from WhatsApp or customer will enter at checkout'}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -2775,8 +2856,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </button>
                 <button
                   type="submit"
-                  disabled={actionLoading}
-                  style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : 'pointer' }}
+                  disabled={actionLoading || (!hasInstaPay && !hasVodafoneWallet)}
+                  style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : (!hasInstaPay && !hasVodafoneWallet) ? 'not-allowed' : 'pointer', opacity: (!hasInstaPay && !hasVodafoneWallet) ? 0.5 : 1 }}
                 >
                   {actionLoading ? (isRtl ? 'جاري الحفظ...' : 'Saving...') : (isRtl ? 'إنشاء الاشتراك' : 'Create Subscription')}
                 </button>
@@ -3003,8 +3084,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '8px' }}>{isRtl ? 'طريقة الدفع' : 'Payment Method'}</label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
                   {([
-                    { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !hasVodafoneWallet },
-                    { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: false },
+                    { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !(hasInstaPay && hasVodafoneWallet) },
+                    { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: !hasInstaPay },
                     { id: 'VODAFONE_CASH', label: isRtl ? 'فودافون كاش' : 'Vodafone Cash', disabled: !hasVodafoneWallet },
                   ] as const).map((opt) => {
                     const active = editSubPaymentMethod === opt.id;
@@ -3017,17 +3098,56 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     );
                   })}
                 </div>
+                {(!hasInstaPay || !hasVodafoneWallet) && (
+                  <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: !hasInstaPay && !hasVodafoneWallet ? '#ef4444' : textSecondary }}>
+                    {!hasInstaPay && !hasVodafoneWallet
+                      ? (isRtl
+                          ? 'يرجى إعداد إنستاباي أو فودافون كاش في صفحة الإعدادات.'
+                          : 'Configure InstaPay or Vodafone Cash in Settings.')
+                      : !hasVodafoneWallet
+                      ? (isRtl
+                          ? 'لتفعيل فودافون كاش أو خيار الدفعين، أضف رقم محفظتك في صفحة الإعدادات.'
+                          : 'Add your Vodafone Cash wallet number in Settings to enable Vodafone Cash or Both.')
+                      : (isRtl
+                          ? 'لتفعيل إنستاباي أو خيار الدفعين، أضف رابط إنستاباي في صفحة الإعدادات.'
+                          : 'Add your InstaPay payment link in Settings to enable InstaPay or Both.')}
+                  </p>
+                )}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)'}</label>
-                  <input type="text" value={editSubPhone} onChange={(e) => setEditSubPhone(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                  <input type="text" dir="ltr" value={editSubPhone} onChange={(e) => setEditSubPhone(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'عنوان إنستاباي' : 'InstaPay Handle'}</label>
-                  <input type="text" value={editSubSenderHandle} onChange={(e) => setEditSubSenderHandle(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
-                </div>
+                {editSubPaymentMethod !== 'VODAFONE_CASH' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'عنوان إنستاباي' : 'InstaPay Handle'}</label>
+                    <input type="text" dir="ltr" value={editSubSenderHandle} onChange={(e) => setEditSubSenderHandle(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
+                  </div>
+                )}
+                {editSubPaymentMethod !== 'INSTAPAY' && (
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '6px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700, color: textSecondary }}>{isRtl ? 'محفظة فودافون كاش' : 'Vodafone Cash Wallet'}</label>
+                      {editSubPhone.trim() && editSubPhone.trim() !== editSubVodafoneWallet.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setEditSubVodafoneWallet(editSubPhone.trim())}
+                          style={{ padding: '2px 7px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: isDark ? '#38bdf8' : '#0284c7', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                        >
+                          {isRtl ? 'نفس رقم واتساب' : 'Same as WhatsApp'}
+                        </button>
+                      )}
+                    </div>
+                    <input type="tel" dir="ltr" placeholder="010XXXXXXXX" value={editSubVodafoneWallet} onChange={(e) => setEditSubVodafoneWallet(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
+                    <p style={{ margin: '4px 0 0 0', fontSize: '10.5px', color: textSecondary }}>
+                      {isRtl
+                        ? 'اتركه فارغاً إذا كان مختلفاً عن واتساب أو ليدخله العميل عند الدفع'
+                        : 'Leave blank if different from WhatsApp or customer will enter at checkout'}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>

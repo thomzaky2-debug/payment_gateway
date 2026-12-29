@@ -396,22 +396,77 @@ test('subscriptions support CUSTOMER_CHOICE, VODAFONE_CASH, and reject Vodafone 
     assert.doesNotMatch(choiceRes.firstInvoice!.checkoutUrl, /:\/\/checkout\./)
     assert.match(choiceRes.firstInvoice!.checkoutUrl, /\/pay\/sess_vf_1$/)
 
-    // 2. VODAFONE_CASH with merchant wallet and valid Egyptian mobile normalizes senderPhone
+    // 2. VODAFONE_CASH keeps WhatsApp customerPhone separate from vodafoneCashWallet
     const vfRes = await createCustomerSubscription(clientWithWallet.id, {
       customerName: 'Tarek',
       customerEmail: 'tarek@example.com',
-      customerPhone: '+20 109 876 5432',
+      customerPhone: '+20 120 111 2222',
+      vodafoneCashWallet: '+20 109 876 5432',
       amountEgp: 600,
       paymentMethod: 'VODAFONE_CASH',
       generateFirstInvoiceNow: true,
     })
     assert.equal((vfRes.subscription.metadata as any)?.paymentMethod, 'VODAFONE_CASH')
+    assert.equal((vfRes.subscription.metadata as any)?.vodafoneCashWallet, '01098765432')
+    assert.equal(vfRes.subscription.customerPhone, '+20 120 111 2222')
     assert.equal(createdTxs[1].paymentMethod, 'VODAFONE_CASH')
     assert.equal(createdTxs[1].allowPaymentChoice, false)
     assert.equal(createdTxs[1].senderHandle, '01098765432')
     assert.equal(createdTxs[1].recipientHandle, '01012345678')
 
-    // 3. VODAFONE_CASH rejects when merchant has no wallet configured
+    // 3. VODAFONE_CASH with WhatsApp phone but NO vodafoneCashWallet stays Vodafone-Cash-only pending@vodafone
+    const vfPendingRes = await createCustomerSubscription(clientWithWallet.id, {
+      customerName: 'Huda',
+      customerEmail: 'huda@example.com',
+      customerPhone: '+20 120 333 4444',
+      amountEgp: 250,
+      paymentMethod: 'VODAFONE_CASH',
+      generateFirstInvoiceNow: true,
+    })
+    assert.equal((vfPendingRes.subscription.metadata as any)?.vodafoneCashWallet, null)
+    assert.equal(vfPendingRes.subscription.customerPhone, '+20 120 333 4444')
+    assert.equal(createdTxs[2].paymentMethod, 'VODAFONE_CASH')
+    assert.equal(createdTxs[2].allowPaymentChoice, false)
+    assert.equal(createdTxs[2].senderHandle, 'pending@vodafone')
+    assert.equal(createdTxs[2].paymentMethodSelectedAt, null)
+    assert.equal(createdTxs[2].recipientHandle, '01012345678')
+
+    // 4. Merchant with ONLY Vodafone Cash configured rejects INSTAPAY and CUSTOMER_CHOICE, defaults to VODAFONE_CASH
+    currentClient = {
+      ...clientWithWallet,
+      id: 'cl_vf_only',
+      instapayHandle: 'pending_vf@instapay',
+      instapayPaymentUrl: null,
+    }
+    await assert.rejects(
+      createCustomerSubscription('cl_vf_only', {
+        customerName: 'IP Reject',
+        customerEmail: 'ip@example.com',
+        amountEgp: 100,
+        paymentMethod: 'INSTAPAY',
+      }),
+      /InstaPay/
+    )
+    await assert.rejects(
+      createCustomerSubscription('cl_vf_only', {
+        customerName: 'Choice Reject',
+        customerEmail: 'ch@example.com',
+        amountEgp: 100,
+        paymentMethod: 'CUSTOMER_CHOICE',
+      }),
+      /both InstaPay and Vodafone Cash/
+    )
+    const vfOnlyDefault = await createCustomerSubscription('cl_vf_only', {
+      customerName: 'VF Default',
+      customerEmail: 'vfd@example.com',
+      amountEgp: 180,
+      generateFirstInvoiceNow: true,
+    })
+    assert.equal((vfOnlyDefault.subscription.metadata as any)?.paymentMethod, 'VODAFONE_CASH')
+    assert.equal(createdTxs[3].paymentMethod, 'VODAFONE_CASH')
+    assert.equal(createdTxs[3].senderHandle, 'pending@vodafone')
+
+    // 5. Merchant with ONLY InstaPay configured rejects VODAFONE_CASH and CUSTOMER_CHOICE
     currentClient = clientWithoutWallet
     await assert.rejects(
       createCustomerSubscription(clientWithoutWallet.id, {
@@ -421,6 +476,15 @@ test('subscriptions support CUSTOMER_CHOICE, VODAFONE_CASH, and reject Vodafone 
         paymentMethod: 'VODAFONE_CASH',
       }),
       /Vodafone Cash wallet/
+    )
+    await assert.rejects(
+      createCustomerSubscription(clientWithoutWallet.id, {
+        customerName: 'No Choice',
+        customerEmail: 'nc@example.com',
+        amountEgp: 100,
+        paymentMethod: 'CUSTOMER_CHOICE',
+      }),
+      /both InstaPay and Vodafone Cash/
     )
   } finally {
     ;(db.client as any).findUniqueOrThrow = orig.clientFind
@@ -634,17 +698,26 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
     const base = `http://127.0.0.1:${(server.address() as any).port}/api/subscriptions`
     const headers = { Authorization: 'Bearer ims_adv_token', 'Content-Type': 'application/json' }
 
-    // 1. Edit subscriber
+    // 1. Edit subscriber (updating vodafoneCashWallet independently from WhatsApp customerPhone)
     const editRes = await fetch(`${base}/sub_adv_1`, {
       method: 'PATCH',
       headers,
-      body: JSON.stringify({ customerName: 'Updated Name', amountEgp: 550, paymentMethod: 'VODAFONE_CASH', reminderDaysBefore: 5 }),
+      body: JSON.stringify({
+        customerName: 'Updated Name',
+        customerPhone: '+20 120 555 6666',
+        vodafoneCashWallet: '+20 101 222 3333',
+        amountEgp: 550,
+        paymentMethod: 'VODAFONE_CASH',
+        reminderDaysBefore: 5,
+      }),
     })
     assert.equal(editRes.status, 200)
     assert.equal(sub.customerName, 'Updated Name')
+    assert.equal(sub.customerPhone, '+20 120 555 6666')
     assert.equal(sub.amountEgp, 550)
     assert.equal(sub.reminderDaysBefore, 5)
     assert.equal((sub.metadata as any).paymentMethod, 'VODAFONE_CASH')
+    assert.equal((sub.metadata as any).vodafoneCashWallet, '01012223333')
 
     // 2. Issue invoice on demand
     const invRes = await fetch(`${base}/sub_adv_1/invoice`, { method: 'POST', headers })

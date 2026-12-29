@@ -8,6 +8,7 @@ import {
   generateInvoiceForSubscription,
   sendInvoiceReminder,
   getSubscriptionStats,
+  hasMerchantInstaPay,
 } from '../services/subscriptionService.js'
 import { toEgpCents } from '../lib/money.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
@@ -255,9 +256,6 @@ subscriptionRouter.patch('/:id', async (req: Request, res: Response) => {
     }
     if (body.customerPhone !== undefined) {
       const cleanPhone = body.customerPhone ? String(body.customerPhone).trim() : ''
-      if (cleanPhone && body.paymentMethod === 'VODAFONE_CASH' && !normalizeEgyptMobile(cleanPhone)) {
-        return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile number for Vodafone Cash.' })
-      }
       updateData.customerPhone = cleanPhone || null
     }
     if (body.senderHandle !== undefined) {
@@ -295,22 +293,45 @@ subscriptionRouter.patch('/:id', async (req: Request, res: Response) => {
       }
       updateData.reminderDaysBefore = days
     }
+    const existingMeta = existing.metadata && typeof existing.metadata === 'object' ? { ...(existing.metadata as Record<string, unknown>) } : {}
+    let metadataChanged = false
+
+    if (body.vodafoneCashWallet !== undefined) {
+      const rawWallet = body.vodafoneCashWallet ? String(body.vodafoneCashWallet).trim() : ''
+      if (rawWallet) {
+        const normalizedWallet = normalizeEgyptMobile(rawWallet)
+        if (!normalizedWallet) {
+          return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile number for the customer Vodafone Cash wallet.' })
+        }
+        existingMeta.vodafoneCashWallet = normalizedWallet
+      } else {
+        existingMeta.vodafoneCashWallet = null
+      }
+      metadataChanged = true
+    }
+
     if (body.paymentMethod !== undefined) {
       const method = String(body.paymentMethod || '').trim().toUpperCase()
       if (!['CUSTOMER_CHOICE', 'INSTAPAY', 'VODAFONE_CASH'].includes(method)) {
         return res.status(400).json({ ok: false, error: 'Invalid payment method' })
       }
-      if (method === 'VODAFONE_CASH' && !client.vodafoneCashNumber) {
+      const hasInstaPay = hasMerchantInstaPay(client)
+      const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
+      if (method === 'VODAFONE_CASH' && !hasVodafone) {
         return res.status(400).json({ ok: false, error: 'Configure your Vodafone Cash wallet in Settings first.' })
       }
-      if (method === 'VODAFONE_CASH') {
-        const phoneToCheck = updateData.customerPhone ?? existing.customerPhone
-        if (phoneToCheck && !normalizeEgyptMobile(phoneToCheck)) {
-          return res.status(400).json({ ok: false, error: 'Enter a valid Egyptian mobile number for Vodafone Cash.' })
-        }
+      if (method === 'INSTAPAY' && !hasInstaPay) {
+        return res.status(400).json({ ok: false, error: 'Configure your InstaPay payment link in Settings first.' })
       }
-      const existingMeta = existing.metadata && typeof existing.metadata === 'object' ? (existing.metadata as Record<string, unknown>) : {}
-      updateData.metadata = { ...existingMeta, paymentMethod: method }
+      if (method === 'CUSTOMER_CHOICE' && (!hasInstaPay || !hasVodafone)) {
+        return res.status(400).json({ ok: false, error: 'Configure both InstaPay and Vodafone Cash in Settings to enable customer payment choice.' })
+      }
+      existingMeta.paymentMethod = method
+      metadataChanged = true
+    }
+
+    if (metadataChanged) {
+      updateData.metadata = existingMeta
     }
 
     const updated = await db.customerSubscription.update({

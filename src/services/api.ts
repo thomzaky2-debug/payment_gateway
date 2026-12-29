@@ -530,6 +530,7 @@ export const customerSubscriptionsApi = {
     customerName: string
     customerEmail: string
     customerPhone?: string
+    vodafoneCashWallet?: string
     senderHandle?: string
     paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
     planId?: string
@@ -550,6 +551,7 @@ export const customerSubscriptionsApi = {
       customerName?: string
       customerEmail?: string
       customerPhone?: string
+      vodafoneCashWallet?: string
       senderHandle?: string
       paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
       amountEgp?: number

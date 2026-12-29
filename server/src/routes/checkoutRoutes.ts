@@ -40,7 +40,8 @@ checkoutRouter.get('/:sessionId', async (req: Request, res: Response) => {
       !tx.allowPaymentChoice &&
       typeof tx.senderHandle === 'string' &&
       tx.senderHandle.trim().length > 0 &&
-      tx.senderHandle !== 'pending@instapay'
+      tx.senderHandle !== 'pending@instapay' &&
+      tx.senderHandle !== 'pending@vodafone'
 
     let basePeriodDays = 30
     let bonusDays = 0
@@ -290,8 +291,12 @@ checkoutRouter.patch('/:sessionId/vodafone-cash', async (req: Request, res: Resp
     const changed = await db.transaction.updateMany({
       where: {
         id: tx.id, purpose: 'CHECKOUT', subscriptionPlanName: null,
-        paymentMethod: 'INSTAPAY', allowPaymentChoice: true, paymentMethodSelectedAt: null,
+        paymentMethodSelectedAt: null,
         status: 'PENDING', expiresAt: { gt: now },
+        OR: [
+          { paymentMethod: 'INSTAPAY', allowPaymentChoice: true },
+          { paymentMethod: 'VODAFONE_CASH', allowPaymentChoice: false, senderHandle: 'pending@vodafone' },
+        ],
         client: { vodafoneCashNumber: number, vodafoneCashPaymentUrl: configuredLink },
       },
       data: {

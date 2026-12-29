@@ -697,7 +697,8 @@ export function CheckoutPayPage() {
     !checkout.requiresPaymentSelection &&
     !checkout.requiresSenderHandle &&
     Boolean(checkout.senderHandle) &&
-    checkout.senderHandle !== 'pending@instapay';
+    checkout.senderHandle !== 'pending@instapay' &&
+    checkout.senderHandle !== 'pending@vodafone';
   const showVodafoneQr =
     checkout.paymentMethod === 'VODAFONE_CASH' &&
     checkout.status !== 'REJECTED' &&
@@ -1709,7 +1710,7 @@ export function CheckoutPayPage() {
                       </p>
                     </div>
                   </div>
-                  {checkout.paymentMethod !== 'VODAFONE_CASH' ? (
+                  {checkout.paymentMethod !== 'VODAFONE_CASH' || !payerConfirmed ? (
                     <form onSubmit={handleSaveWallet} style={{ display: 'grid', gap: '10px' }}>
                       <label htmlFor="sending-wallet" style={{ fontSize: '13px', fontWeight: 600, color: textPrimary }}>
                         {isRtl ? 'رقم المحفظة التي ستحوّل منها' : 'Wallet number you’ll send from'}
