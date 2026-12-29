@@ -105,12 +105,20 @@ subscriptionRouter.delete('/plans/:id', async (req: Request, res: Response) => {
   try {
     const client = (req as any).client
     const id = String(req.params.id)
+    const permanent = String(req.query.permanent || '').toLowerCase() === 'true'
 
     const existing = await db.customerSubscriptionPlan.findFirst({
       where: { id, clientId: client.id },
     })
     if (!existing) {
       return res.status(404).json({ ok: false, error: 'Plan not found' })
+    }
+
+    if (permanent) {
+      await db.customerSubscriptionPlan.delete({
+        where: { id },
+      })
+      return res.json({ ok: true, deleted: true, id })
     }
 
     // Soft delete: set isActive to false
@@ -169,6 +177,7 @@ subscriptionRouter.get('/', async (req: Request, res: Response) => {
               checkoutUrl: true,
               amountEgp: true,
               dueDate: true,
+              paidAt: true,
               transaction: { select: { paymentMethod: true, allowPaymentChoice: true, sessionId: true } },
             },
           },
@@ -198,6 +207,142 @@ subscriptionRouter.post('/', async (req: Request, res: Response) => {
     return res.status(201).json({ ok: true, ...result })
   } catch (err: any) {
     return res.status(400).json({ ok: false, error: err.message || 'Failed to create subscription' })
+  }
+})
+
+subscriptionRouter.post('/bulk', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const rawIds = req.body?.ids
+    const action = String(req.body?.action || '').trim().toUpperCase()
+    const allowedActions = ['PAUSE', 'RESUME', 'CANCEL', 'DELETE', 'MARK_PAID', 'MARK_UNPAID']
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 100 || !rawIds.every((id) => typeof id === 'string' && id.trim())) {
+      return res.status(400).json({ ok: false, error: 'Provide 1 to 100 subscriber IDs.' })
+    }
+    if (!allowedActions.includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Invalid bulk action.' })
+    }
+
+    const ids = Array.from(new Set(rawIds.map((id) => String(id).trim())))
+    const now = new Date()
+    let affected = 0
+
+    if (action === 'PAUSE') {
+      const r = await db.customerSubscription.updateMany({
+        where: { id: { in: ids }, clientId: client.id },
+        data: { status: 'PAUSED' },
+      })
+      affected = r.count
+    } else if (action === 'RESUME') {
+      const r = await db.customerSubscription.updateMany({
+        where: { id: { in: ids }, clientId: client.id },
+        data: { status: 'ACTIVE', canceledAt: null },
+      })
+      affected = r.count
+    } else if (action === 'CANCEL') {
+      const r = await db.customerSubscription.updateMany({
+        where: { id: { in: ids }, clientId: client.id },
+        data: { status: 'CANCELLED', canceledAt: now },
+      })
+      affected = r.count
+    } else if (action === 'DELETE') {
+      affected = await db.$transaction(async (tx) => {
+        const subs = await tx.customerSubscription.findMany({
+          where: { id: { in: ids }, clientId: client.id },
+          select: { id: true },
+        })
+        const ownedIds = subs.map((s) => s.id)
+        if (ownedIds.length === 0) return 0
+        const invs = await tx.customerInvoice.findMany({
+          where: { subscriptionId: { in: ownedIds }, clientId: client.id },
+          select: { transactionId: true },
+        })
+        const txIds = invs.map((i) => i.transactionId).filter((v): v is string => Boolean(v))
+        if (txIds.length > 0) {
+          await tx.transaction.updateMany({
+            where: { id: { in: txIds }, clientId: client.id, status: 'PENDING' },
+            data: { status: 'REJECTED' },
+          })
+        }
+        await tx.customerInvoice.deleteMany({
+          where: { subscriptionId: { in: ownedIds }, clientId: client.id },
+        })
+        const deleted = await tx.customerSubscription.deleteMany({
+          where: { id: { in: ownedIds }, clientId: client.id },
+        })
+        return deleted.count
+      })
+    } else {
+      const subs = await db.customerSubscription.findMany({
+        where: { id: { in: ids }, clientId: client.id },
+        include: {
+          invoices: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+      })
+      for (const sub of subs) {
+        const inv = sub.invoices?.[0]
+        if (!inv) continue
+        if (action === 'MARK_PAID' && inv.status !== 'PAID') {
+          await db.$transaction(async (tx) => {
+            await tx.customerInvoice.update({
+              where: { id: inv.id },
+              data: { status: 'PAID', paidAt: now },
+            })
+            if (inv.transactionId) {
+              await tx.transaction.updateMany({
+                where: { id: inv.transactionId, clientId: client.id, status: { in: ['PENDING', 'REJECTED'] } },
+                data: {
+                  status: 'CONFIRMED',
+                  detectedAt: now,
+                  detectedAmountEgp: inv.amountEgp,
+                  detectedAmountCents: inv.amountCents,
+                  detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID',
+                },
+              })
+            }
+            await tx.customerSubscription.updateMany({
+              where: { id: sub.id, clientId: client.id, status: 'PAST_DUE' },
+              data: { status: 'ACTIVE' },
+            })
+          })
+          affected++
+        } else if (action === 'MARK_UNPAID' && inv.status !== 'PENDING') {
+          await db.$transaction(async (tx) => {
+            await tx.customerInvoice.update({
+              where: { id: inv.id },
+              data: { status: 'PENDING', paidAt: null },
+            })
+            if (inv.transactionId) {
+              await tx.transaction.updateMany({
+                where: {
+                  id: inv.transactionId,
+                  clientId: client.id,
+                  OR: [
+                    { detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID' },
+                    { status: 'REJECTED' },
+                  ],
+                },
+                data: {
+                  status: 'PENDING',
+                  detectedAt: null,
+                  detectedAmountEgp: null,
+                  detectedAmountCents: null,
+                  detectedRef: null,
+                },
+              })
+            }
+          })
+          affected++
+        }
+      }
+    }
+
+    return res.json({ ok: true, affected })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to run bulk subscriber action')
   }
 })
 
@@ -404,7 +549,7 @@ subscriptionRouter.patch('/:id/resume', async (req: Request, res: Response) => {
 
     const updated = await db.customerSubscription.update({
       where: { id },
-      data: { status: 'ACTIVE' },
+      data: { status: 'ACTIVE', canceledAt: null },
     })
 
     return res.json({ ok: true, subscription: updated })
@@ -417,12 +562,36 @@ subscriptionRouter.delete('/:id', async (req: Request, res: Response) => {
   try {
     const client = (req as any).client
     const id = String(req.params.id)
+    const permanent = String(req.query.permanent || '').toLowerCase() === 'true'
 
     const existing = await db.customerSubscription.findFirst({
       where: { id, clientId: client.id },
     })
     if (!existing) {
       return res.status(404).json({ ok: false, error: 'Subscription not found' })
+    }
+
+    if (permanent) {
+      await db.$transaction(async (tx) => {
+        const invoices = await tx.customerInvoice.findMany({
+          where: { subscriptionId: id, clientId: client.id },
+          select: { transactionId: true },
+        })
+        const txIds = invoices.map((i) => i.transactionId).filter((v): v is string => Boolean(v))
+        if (txIds.length > 0) {
+          await tx.transaction.updateMany({
+            where: { id: { in: txIds }, clientId: client.id, status: 'PENDING' },
+            data: { status: 'REJECTED' },
+          })
+        }
+        await tx.customerInvoice.deleteMany({
+          where: { subscriptionId: id, clientId: client.id },
+        })
+        await tx.customerSubscription.delete({
+          where: { id },
+        })
+      })
+      return res.json({ ok: true, deleted: true, id })
     }
 
     const updated = await db.customerSubscription.update({
@@ -492,6 +661,116 @@ subscriptionRouter.get('/invoices/list', async (req: Request, res: Response) => 
   }
 })
 
+subscriptionRouter.post('/invoices/bulk', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const rawIds = req.body?.ids
+    const action = String(req.body?.action || '').trim().toUpperCase()
+    const allowedActions = ['MARK_PAID', 'MARK_UNPAID', 'CANCEL', 'DELETE']
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 100 || !rawIds.every((id) => typeof id === 'string' && id.trim())) {
+      return res.status(400).json({ ok: false, error: 'Provide 1 to 100 invoice IDs.' })
+    }
+    if (!allowedActions.includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Invalid bulk action.' })
+    }
+
+    const ids = Array.from(new Set(rawIds.map((id) => String(id).trim())))
+    const invoices = await db.customerInvoice.findMany({
+      where: { id: { in: ids }, clientId: client.id },
+    })
+    const now = new Date()
+    let affected = 0
+
+    for (const inv of invoices) {
+      if (action === 'MARK_PAID' && inv.status !== 'PAID') {
+        await db.$transaction(async (tx) => {
+          await tx.customerInvoice.update({
+            where: { id: inv.id },
+            data: { status: 'PAID', paidAt: now },
+          })
+          if (inv.transactionId) {
+            await tx.transaction.updateMany({
+              where: { id: inv.transactionId, clientId: client.id, status: { in: ['PENDING', 'REJECTED'] } },
+              data: {
+                status: 'CONFIRMED',
+                detectedAt: now,
+                detectedAmountEgp: inv.amountEgp,
+                detectedAmountCents: inv.amountCents,
+                detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID',
+              },
+            })
+          }
+          if (inv.subscriptionId) {
+            await tx.customerSubscription.updateMany({
+              where: { id: inv.subscriptionId, clientId: client.id, status: 'PAST_DUE' },
+              data: { status: 'ACTIVE' },
+            })
+          }
+        })
+        affected++
+      } else if (action === 'MARK_UNPAID' && inv.status !== 'PENDING') {
+        await db.$transaction(async (tx) => {
+          await tx.customerInvoice.update({
+            where: { id: inv.id },
+            data: { status: 'PENDING', paidAt: null },
+          })
+          if (inv.transactionId) {
+            await tx.transaction.updateMany({
+              where: {
+                id: inv.transactionId,
+                clientId: client.id,
+                OR: [
+                  { detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID' },
+                  { status: 'REJECTED' },
+                ],
+              },
+              data: {
+                status: 'PENDING',
+                detectedAt: null,
+                detectedAmountEgp: null,
+                detectedAmountCents: null,
+                detectedRef: null,
+              },
+            })
+          }
+        })
+        affected++
+      } else if (action === 'CANCEL' && (inv.status === 'PENDING' || inv.status === 'OVERDUE')) {
+        await db.$transaction(async (tx) => {
+          await tx.customerInvoice.update({
+            where: { id: inv.id },
+            data: { status: 'CANCELLED' },
+          })
+          if (inv.transactionId) {
+            await tx.transaction.updateMany({
+              where: { id: inv.transactionId, clientId: client.id, status: 'PENDING' },
+              data: { status: 'REJECTED' },
+            })
+          }
+        })
+        affected++
+      } else if (action === 'DELETE') {
+        await db.$transaction(async (tx) => {
+          if (inv.transactionId) {
+            await tx.transaction.updateMany({
+              where: { id: inv.transactionId, clientId: client.id, status: 'PENDING' },
+              data: { status: 'REJECTED' },
+            })
+          }
+          await tx.customerInvoice.delete({
+            where: { id: inv.id },
+          })
+        })
+        affected++
+      }
+    }
+
+    return res.json({ ok: true, affected })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to run bulk invoice action')
+  }
+})
+
 subscriptionRouter.get('/invoices/:id', async (req: Request, res: Response) => {
   try {
     const client = (req as any).client
@@ -525,8 +804,8 @@ subscriptionRouter.post('/invoices/:id/mark-paid', async (req: Request, res: Res
     if (!invoice) {
       return res.status(404).json({ ok: false, error: 'Invoice not found' })
     }
-    if (invoice.status !== 'PENDING' && invoice.status !== 'OVERDUE') {
-      return res.status(400).json({ ok: false, error: `Cannot mark ${invoice.status} invoice as paid` })
+    if (invoice.status === 'PAID') {
+      return res.status(400).json({ ok: false, error: 'Invoice is already paid' })
     }
 
     const now = new Date()
@@ -538,7 +817,7 @@ subscriptionRouter.post('/invoices/:id/mark-paid', async (req: Request, res: Res
       })
       if (invoice.transactionId) {
         await tx.transaction.updateMany({
-          where: { id: invoice.transactionId, clientId: client.id, status: 'PENDING' },
+          where: { id: invoice.transactionId, clientId: client.id, status: { in: ['PENDING', 'REJECTED'] } },
           data: {
             status: 'CONFIRMED',
             detectedAt: now,
@@ -560,6 +839,83 @@ subscriptionRouter.post('/invoices/:id/mark-paid', async (req: Request, res: Res
     return res.json({ ok: true, invoice: updated })
   } catch (err) {
     return sendInternalError(res, err, 'Failed to mark invoice as paid')
+  }
+})
+
+subscriptionRouter.post('/invoices/:id/mark-unpaid', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const invoice = await db.customerInvoice.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!invoice) {
+      return res.status(404).json({ ok: false, error: 'Invoice not found' })
+    }
+    if (invoice.status === 'PENDING') {
+      return res.status(400).json({ ok: false, error: 'Invoice is already unpaid (pending)' })
+    }
+
+    const updated = await db.$transaction(async (tx) => {
+      const inv = await tx.customerInvoice.update({
+        where: { id: invoice.id },
+        data: { status: 'PENDING', paidAt: null },
+        include: { subscription: true, transaction: true },
+      })
+      if (invoice.transactionId) {
+        await tx.transaction.updateMany({
+          where: {
+            id: invoice.transactionId,
+            clientId: client.id,
+            OR: [
+              { detectedRef: 'MERCHANT_MANUAL_INVOICE_PAID' },
+              { status: 'REJECTED' },
+            ],
+          },
+          data: {
+            status: 'PENDING',
+            detectedAt: null,
+            detectedAmountEgp: null,
+            detectedAmountCents: null,
+            detectedRef: null,
+          },
+        })
+      }
+      return inv
+    })
+
+    return res.json({ ok: true, invoice: updated })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to mark invoice as unpaid')
+  }
+})
+
+subscriptionRouter.delete('/invoices/:id', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const id = String(req.params.id)
+    const invoice = await db.customerInvoice.findFirst({
+      where: { id, clientId: client.id },
+    })
+    if (!invoice) {
+      return res.status(404).json({ ok: false, error: 'Invoice not found' })
+    }
+
+    await db.$transaction(async (tx) => {
+      if (invoice.transactionId) {
+        await tx.transaction.updateMany({
+          where: { id: invoice.transactionId, clientId: client.id, status: 'PENDING' },
+          data: { status: 'REJECTED' },
+        })
+      }
+      await tx.customerInvoice.delete({
+        where: { id: invoice.id },
+      })
+    })
+
+    return res.json({ ok: true, deleted: true, id })
+  } catch (err) {
+    return sendInternalError(res, err, 'Failed to delete invoice')
   }
 })
 

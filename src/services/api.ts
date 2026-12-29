@@ -518,6 +518,10 @@ export const customerSubscriptionsApi = {
     const res = await api.delete(`/subscriptions/plans/${id}`)
     return res.data
   },
+  async deletePlanPermanently(id: string) {
+    const res = await api.delete(`/subscriptions/plans/${id}`, { params: { permanent: 'true' } })
+    return res.data
+  },
   async listSubscriptions(params?: { status?: string; search?: string; page?: number; limit?: number }) {
     const res = await api.get('/subscriptions', { params })
     return res.data
@@ -580,6 +584,17 @@ export const customerSubscriptionsApi = {
     const res = await api.delete(`/subscriptions/${id}`)
     return res.data
   },
+  async deleteSubscriptionPermanently(id: string) {
+    const res = await api.delete(`/subscriptions/${id}`, { params: { permanent: 'true' } })
+    return res.data
+  },
+  async bulkSubscribers(
+    ids: string[],
+    action: 'PAUSE' | 'RESUME' | 'CANCEL' | 'DELETE' | 'MARK_PAID' | 'MARK_UNPAID'
+  ) {
+    const res = await api.post('/subscriptions/bulk', { ids, action })
+    return res.data
+  },
   async listInvoices(params?: { status?: string; subscriptionId?: string; search?: string; page?: number; limit?: number }) {
     const res = await api.get('/subscriptions/invoices/list', { params })
     return res.data
@@ -594,6 +609,21 @@ export const customerSubscriptionsApi = {
   },
   async markInvoicePaid(id: string) {
     const res = await api.post(`/subscriptions/invoices/${id}/mark-paid`)
+    return res.data
+  },
+  async markInvoiceUnpaid(id: string) {
+    const res = await api.post(`/subscriptions/invoices/${id}/mark-unpaid`)
+    return res.data
+  },
+  async deleteInvoice(id: string) {
+    const res = await api.delete(`/subscriptions/invoices/${id}`)
+    return res.data
+  },
+  async bulkInvoices(
+    ids: string[],
+    action: 'MARK_PAID' | 'MARK_UNPAID' | 'CANCEL' | 'DELETE'
+  ) {
+    const res = await api.post('/subscriptions/invoices/bulk', { ids, action })
     return res.data
   },
   async cancelInvoice(id: string) {

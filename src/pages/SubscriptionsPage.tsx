@@ -40,6 +40,7 @@ import {
   Printer,
   FilePlus2,
   Ban,
+  RotateCcw,
 } from 'lucide-react';
 import { customerSubscriptionsApi, authApi, settingsApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
@@ -94,10 +95,15 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState('ALL');
   const [subMethodFilter, setSubMethodFilter] = useState('ALL');
+  const [subPaymentFilter, setSubPaymentFilter] = useState<'ALL' | 'PAID' | 'UNPAID' | 'OVERDUE' | 'NONE'>('ALL');
 
   const [invSearch, setInvSearch] = useState('');
   const [invStatusFilter, setInvStatusFilter] = useState('ALL');
   const [invMethodFilter, setInvMethodFilter] = useState('ALL');
+
+  // Bulk selections
+  const [selectedSubIds, setSelectedSubIds] = useState<string[]>([]);
+  const [selectedInvIds, setSelectedInvIds] = useState<string[]>([]);
 
   // Modals
   const [showNewSubModal, setShowNewSubModal] = useState(false);
@@ -656,9 +662,205 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         if (showToast) showToast('success', isRtl ? 'تم تسجيل الفاتورة كمدفوعة' : 'Invoice marked as PAID');
         await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
         if (selectedInvoice?.id === inv.id) setSelectedInvoice(res.invoice);
+        setSubscriberInvoices((prev) => prev.map((it) => (it.id === inv.id ? { ...it, ...res.invoice } : it)));
       }
     } catch (err: any) {
       if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر تحديث الفاتورة' : 'Failed to mark invoice paid'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Mark invoice as UNPAID (PENDING)
+  const handleMarkInvoiceUnpaid = async (inv: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `تغيير حالة الفاتورة ${inv.invoiceNumber} إلى غير مدفوعة (قيد الانتظار)؟`
+        : `Mark invoice ${inv.invoiceNumber} as UNPAID (pending)?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.markInvoiceUnpaid(inv.id);
+      if (res?.ok) {
+        if (showToast) showToast('info', isRtl ? 'تم تغيير الفاتورة إلى غير مدفوعة' : 'Invoice marked as UNPAID');
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (selectedInvoice?.id === inv.id) setSelectedInvoice(res.invoice);
+        setSubscriberInvoices((prev) => prev.map((it) => (it.id === inv.id ? { ...it, ...res.invoice } : it)));
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر تحديث الفاتورة' : 'Failed to mark invoice unpaid'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Permanently delete invoice
+  const handleDeleteInvoice = async (inv: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `حذف الفاتورة ${inv.invoiceNumber} نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`
+        : `Permanently delete invoice ${inv.invoiceNumber}? This cannot be undone.`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.deleteInvoice(inv.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم حذف الفاتورة نهائياً' : 'Invoice deleted');
+        if (selectedInvoice?.id === inv.id) setSelectedInvoice(null);
+        setSubscriberInvoices((prev) => prev.filter((it) => it.id !== inv.id));
+        setSelectedInvIds((prev) => prev.filter((id) => id !== inv.id));
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر حذف الفاتورة' : 'Failed to delete invoice'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Reactivate cancelled subscriber
+  const handleReactivateSubscriber = async (sub: any) => {
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.resumeSubscription(sub.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم إعادة تفعيل الاشتراك' : 'Subscription reactivated');
+        await Promise.all([loadBaseData(), loadSubscriptions()]);
+        if (selectedSubscriber?.id === sub.id) {
+          setSelectedSubscriber((prev: any) => ({ ...prev, status: 'ACTIVE', canceledAt: null }));
+        }
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر إعادة التفعيل' : 'Failed to reactivate subscription'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Permanently delete subscriber (and its invoices)
+  const handleDeleteSubscriber = async (sub: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `حذف المشترك "${sub.customerName}" وجميع فواتيره نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`
+        : `Permanently delete "${sub.customerName}" and all their invoices? This cannot be undone.`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.deleteSubscriptionPermanently(sub.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم حذف المشترك نهائياً' : 'Subscriber permanently deleted');
+        if (selectedSubscriber?.id === sub.id) setSelectedSubscriber(null);
+        setSelectedSubIds((prev) => prev.filter((id) => id !== sub.id));
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر حذف المشترك' : 'Failed to delete subscriber'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Toggle Plan Active / Paused
+  const handleTogglePlanActive = async (plan: any) => {
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.updatePlan(plan.id, { isActive: !plan.isActive });
+      if (res?.ok) {
+        if (showToast) {
+          showToast(
+            'success',
+            !plan.isActive
+              ? (isRtl ? 'تم تفعيل الخطة' : 'Plan activated')
+              : (isRtl ? 'تم إيقاف الخطة مؤقتاً' : 'Plan paused')
+          );
+        }
+        await loadBaseData();
+        if (editingPlan?.id === plan.id) setEditingPlan(res.plan);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر تحديث الخطة' : 'Failed to update plan'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Permanently delete plan
+  const handleDeletePlanPermanently = async (plan: any) => {
+    if (!window.confirm(
+      isRtl
+        ? `حذف الخطة "${plan.name}" نهائياً؟ المشتركون الحاليون سيبقون كخطط مخصصة.`
+        : `Permanently delete plan "${plan.name}"? Existing subscribers will remain as Custom.`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.deletePlanPermanently(plan.id);
+      if (res?.ok) {
+        if (showToast) showToast('success', isRtl ? 'تم حذف الخطة نهائياً' : 'Plan permanently deleted');
+        if (editingPlan?.id === plan.id) setEditingPlan(null);
+        await Promise.all([loadBaseData(), loadSubscriptions()]);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر حذف الخطة' : 'Failed to delete plan'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Bulk subscriber actions
+  const handleBulkSubscribers = async (action: 'PAUSE' | 'RESUME' | 'CANCEL' | 'DELETE' | 'MARK_PAID' | 'MARK_UNPAID') => {
+    if (selectedSubIds.length === 0) return;
+    if (action === 'DELETE' && !window.confirm(
+      isRtl
+        ? `حذف ${selectedSubIds.length} مشترك نهائياً مع جميع فواتيرهم؟ لا يمكن التراجع.`
+        : `Permanently delete ${selectedSubIds.length} subscriber(s) and all their invoices? This cannot be undone.`
+    )) return;
+    if (action === 'CANCEL' && !window.confirm(
+      isRtl
+        ? `إلغاء ${selectedSubIds.length} اشتراك؟`
+        : `Cancel ${selectedSubIds.length} subscription(s)?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.bulkSubscribers(selectedSubIds, action);
+      if (res?.ok) {
+        if (showToast) {
+          showToast('success', isRtl ? `تم تنفيذ الإجراء على ${res.affected} عنصر` : `Updated ${res.affected} subscriber(s)`);
+        }
+        setSelectedSubIds([]);
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'فشل الإجراء الجماعي' : 'Bulk action failed'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Bulk invoice actions
+  const handleBulkInvoices = async (action: 'MARK_PAID' | 'MARK_UNPAID' | 'CANCEL' | 'DELETE') => {
+    if (selectedInvIds.length === 0) return;
+    if (action === 'DELETE' && !window.confirm(
+      isRtl
+        ? `حذف ${selectedInvIds.length} فاتورة نهائياً؟ لا يمكن التراجع.`
+        : `Permanently delete ${selectedInvIds.length} invoice(s)? This cannot be undone.`
+    )) return;
+    if (action === 'CANCEL' && !window.confirm(
+      isRtl
+        ? `إلغاء ${selectedInvIds.length} فاتورة؟`
+        : `Void ${selectedInvIds.length} invoice(s)?`
+    )) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.bulkInvoices(selectedInvIds, action);
+      if (res?.ok) {
+        if (showToast) {
+          showToast('success', isRtl ? `تم تنفيذ الإجراء على ${res.affected} فاتورة` : `Updated ${res.affected} invoice(s)`);
+        }
+        setSelectedInvIds([]);
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'فشل الإجراء الجماعي' : 'Bulk action failed'));
     } finally {
       setActionLoading(false);
     }
@@ -678,6 +880,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         if (showToast) showToast('info', isRtl ? 'تم إلغاء الفاتورة' : 'Invoice cancelled');
         await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
         if (selectedInvoice?.id === inv.id) setSelectedInvoice(res.invoice);
+        setSubscriberInvoices((prev) => prev.map((it) => (it.id === inv.id ? { ...it, ...res.invoice } : it)));
       }
     } catch (err: any) {
       if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر إلغاء الفاتورة' : 'Failed to cancel invoice'));
@@ -773,12 +976,21 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   };
 
   const filteredSubscriptions = useMemo(() => {
-    if (subMethodFilter === 'ALL') return subscriptions;
     return subscriptions.filter((sub) => {
-      const m = String(sub.metadata?.paymentMethod || sub.invoices?.[0]?.transaction?.paymentMethod || 'INSTAPAY').toUpperCase();
-      return m === subMethodFilter;
+      if (subMethodFilter !== 'ALL') {
+        const m = String(sub.metadata?.paymentMethod || sub.invoices?.[0]?.transaction?.paymentMethod || 'INSTAPAY').toUpperCase();
+        if (m !== subMethodFilter) return false;
+      }
+      if (subPaymentFilter !== 'ALL') {
+        const latest = sub.invoices?.[0];
+        if (subPaymentFilter === 'PAID' && latest?.status !== 'PAID') return false;
+        if (subPaymentFilter === 'UNPAID' && latest?.status !== 'PENDING') return false;
+        if (subPaymentFilter === 'OVERDUE' && latest?.status !== 'OVERDUE') return false;
+        if (subPaymentFilter === 'NONE' && latest) return false;
+      }
+      return true;
     });
-  }, [subscriptions, subMethodFilter]);
+  }, [subscriptions, subMethodFilter, subPaymentFilter]);
 
   const filteredInvoices = useMemo(() => {
     if (invMethodFilter === 'ALL') return invoices;
@@ -788,6 +1000,61 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       return m === invMethodFilter;
     });
   }, [invoices, invMethodFilter]);
+
+  useEffect(() => {
+    setSelectedSubIds([]);
+  }, [subSearch, subStatusFilter, subMethodFilter, subPaymentFilter, subPage]);
+
+  useEffect(() => {
+    setSelectedInvIds([]);
+  }, [invSearch, invStatusFilter, invMethodFilter, invPage]);
+
+  const renderLatestPaymentBadge = (inv?: any) => {
+    if (!inv) {
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', color: textSecondary, border: `1px solid ${borderSubtle}`, whiteSpace: 'nowrap' }}>
+          {isRtl ? 'بدون فاتورة' : 'No Invoice'}
+        </span>
+      );
+    }
+    if (inv.status === 'PAID') {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', width: 'fit-content', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5', color: BRAND.green, border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', whiteSpace: 'nowrap' }}>
+            <CheckCircle2 size={11} />
+            {isRtl ? 'مدفوعة' : 'Paid'}
+          </span>
+          {inv.paidAt && (
+            <span style={{ fontSize: '10px', color: textSecondary, fontFamily: 'monospace' }}>
+              {formatDate(inv.paidAt)}
+            </span>
+          )}
+        </div>
+      );
+    }
+    if (inv.status === 'OVERDUE') {
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#fef2f2', color: '#ef4444', border: isDark ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid #fecaca', whiteSpace: 'nowrap' }}>
+          <AlertCircle size={11} />
+          {isRtl ? 'متأخرة' : 'Overdue'}
+        </span>
+      );
+    }
+    if (inv.status === 'CANCELLED') {
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', color: textSecondary, border: `1px solid ${borderSubtle}`, whiteSpace: 'nowrap' }}>
+          <Ban size={11} />
+          {isRtl ? 'ملغاة' : 'Voided'}
+        </span>
+      );
+    }
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', border: isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a', whiteSpace: 'nowrap' }}>
+        <Clock size={11} />
+        {isRtl ? 'غير مدفوعة' : 'Unpaid'}
+      </span>
+    );
+  };
 
   const formatEgp = (amount: number) => {
     return formatMoney(amount || 0, isRtl);
@@ -1316,6 +1583,26 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 <option value="INSTAPAY">{isRtl ? 'إنستاباي' : 'InstaPay'}</option>
                 <option value="VODAFONE_CASH">{isRtl ? 'فودافون كاش' : 'Vodafone Cash'}</option>
               </select>
+
+              <select
+                value={subPaymentFilter}
+                onChange={(e) => setSubPaymentFilter(e.target.value as 'ALL' | 'PAID' | 'UNPAID' | 'OVERDUE' | 'NONE')}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${borderCard}`,
+                  backgroundColor: bgSubCard,
+                  color: textPrimary,
+                  fontSize: '12.5px',
+                  outline: 'none',
+                }}
+              >
+                <option value="ALL">{isRtl ? 'كل حالات الدفع' : 'All Payment States'}</option>
+                <option value="PAID">{isRtl ? 'مدفوعة' : 'Paid'}</option>
+                <option value="UNPAID">{isRtl ? 'غير مدفوعة' : 'Unpaid'}</option>
+                <option value="OVERDUE">{isRtl ? 'متأخرة' : 'Overdue'}</option>
+                <option value="NONE">{isRtl ? 'بدون فاتورة' : 'No Invoice'}</option>
+              </select>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1364,15 +1651,60 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
             </div>
           </div>
 
+          {/* Contextual Bulk Action Bar */}
+          {selectedSubIds.length > 0 && (
+            <div style={{ padding: '10px 18px', borderBottom: `1px solid ${borderCard}`, backgroundColor: isDark ? 'rgba(37, 99, 235, 0.14)' : '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 700, color: isDark ? '#93c5fd' : '#1d4ed8' }}>
+                {isRtl ? `تم تحديد ${selectedSubIds.length} مشترك` : `${selectedSubIds.length} selected`}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('MARK_PAID')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(16, 185, 129, 0.35)', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: BRAND.green, fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <CheckCircle2 size={12} />{isRtl ? 'مدفوعة' : 'Mark Paid'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('MARK_UNPAID')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(245, 158, 11, 0.35)', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <RotateCcw size={12} />{isRtl ? 'غير مدفوعة' : 'Mark Unpaid'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('PAUSE')} style={{ padding: '5px 10px', borderRadius: '7px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: '#f59e0b', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Pause size={12} />{isRtl ? 'إيقاف مؤقت' : 'Pause'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('RESUME')} style={{ padding: '5px 10px', borderRadius: '7px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: BRAND.green, fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Play size={12} />{isRtl ? 'تفعيل' : 'Resume'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('CANCEL')} style={{ padding: '5px 10px', borderRadius: '7px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: textPrimary, fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Ban size={12} />{isRtl ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkSubscribers('DELETE')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#fee2e2', color: '#ef4444', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Trash2 size={12} />{isRtl ? 'حذف' : 'Delete'}
+                </button>
+                <button type="button" onClick={() => setSelectedSubIds([])} style={{ padding: '5px 9px', borderRadius: '7px', border: 'none', backgroundColor: 'transparent', color: textSecondary, fontSize: '11.5px', fontWeight: 600, cursor: 'pointer' }}>
+                  {isRtl ? 'مسح' : 'Clear'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Table */}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: isRtl ? 'right' : 'left', fontSize: '13px' }}>
               <thead>
                 <tr style={{ backgroundColor: bgSubCard, borderBottom: `1px solid ${borderCard}`, color: textSecondary, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '12px 10px 12px 16px', width: '36px' }}>
+                    <input
+                      type="checkbox"
+                      aria-label={isRtl ? 'تحديد الكل' : 'Select all subscribers'}
+                      checked={filteredSubscriptions.length > 0 && filteredSubscriptions.every((s) => selectedSubIds.includes(s.id))}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedSubIds(filteredSubscriptions.map((s) => s.id));
+                        else setSelectedSubIds([]);
+                      }}
+                      style={{ width: '15px', height: '15px', cursor: 'pointer' }}
+                    />
+                  </th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'المشترك' : 'Subscriber'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'الخطة والمبلغ' : 'Plan & Amount'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'الفترة' : 'Interval'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'الحالة' : 'Status'}</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'الدفع' : 'Payment'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'تاريخ الفوترة القادم' : 'Next Billing'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700, textAlign: isRtl ? 'left' : 'right' }}>{isRtl ? 'إجراءات' : 'Actions'}</th>
                 </tr>
@@ -1380,7 +1712,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               <tbody>
                 {filteredSubscriptions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ padding: '48px 16px', textAlign: 'center' }}>
+                    <td colSpan={8} style={{ padding: '48px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                         <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: isDark ? '#1e293b' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', color: textSecondary }}>
                           <User size={24} />
@@ -1420,10 +1752,22 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     return (
                     <tr
                       key={sub.id}
-                      style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = isDark ? '#1e293b' : '#f8fafc'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                      style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s', backgroundColor: selectedSubIds.includes(sub.id) ? (isDark ? 'rgba(37, 99, 235, 0.1)' : '#f0f7ff') : 'transparent' }}
+                      onMouseEnter={(e) => { if (!selectedSubIds.includes(sub.id)) e.currentTarget.style.backgroundColor = isDark ? '#1e293b' : '#f8fafc'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = selectedSubIds.includes(sub.id) ? (isDark ? 'rgba(37, 99, 235, 0.1)' : '#f0f7ff') : 'transparent'; }}
                     >
+                      <td style={{ padding: '12px 10px 12px 16px', width: '36px' }}>
+                        <input
+                          type="checkbox"
+                          aria-label={sub.customerName}
+                          checked={selectedSubIds.includes(sub.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedSubIds((prev) => Array.from(new Set([...prev, sub.id])));
+                            else setSelectedSubIds((prev) => prev.filter((id) => id !== sub.id));
+                          }}
+                          style={{ width: '15px', height: '15px', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '13px', flexShrink: 0 }}>
@@ -1456,6 +1800,9 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         {renderStatusBadge(sub.status)}
+                      </td>
+                      <td style={{ padding: '12px 16px' }}>
+                        {renderLatestPaymentBadge(latestInvoice)}
                       </td>
                       <td style={{ padding: '12px 16px', fontSize: '12px' }}>
                         <div style={{ fontWeight: 700, color: textPrimary, fontFamily: 'monospace' }}>
@@ -1525,6 +1872,28 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                             <Eye size={13} />
                             <span>{isRtl ? 'التفاصيل' : 'Details'}</span>
                           </button>
+                          {latestInvoice && latestInvoice.status !== 'PAID' && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkInvoicePaid(latestInvoice)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5', color: BRAND.green, cursor: 'pointer' }}
+                              title={isRtl ? 'تسجيل أحدث فاتورة كمدفوعة' : 'Mark latest invoice Paid'}
+                            >
+                              <CheckCircle2 size={13} />
+                            </button>
+                          )}
+                          {latestInvoice && latestInvoice.status === 'PAID' && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkInvoiceUnpaid(latestInvoice)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.1)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', cursor: 'pointer' }}
+                              title={isRtl ? 'تغيير أحدث فاتورة إلى غير مدفوعة' : 'Mark latest invoice Unpaid'}
+                            >
+                              <RotateCcw size={13} />
+                            </button>
+                          )}
                           {(sub.status === 'ACTIVE' || sub.status === 'PAST_DUE') && (
                             <button
                               type="button"
@@ -1544,7 +1913,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           >
                             <Edit2 size={13} />
                           </button>
-                          {sub.status !== 'CANCELLED' && (
+                          {sub.status !== 'CANCELLED' ? (
                             <button
                               onClick={() => handleTogglePause(sub)}
                               disabled={actionLoading}
@@ -1553,17 +1922,36 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                             >
                               {sub.status === 'PAUSED' ? <Play size={13} /> : <Pause size={13} />}
                             </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleReactivateSubscriber(sub)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5', color: BRAND.green, cursor: 'pointer' }}
+                              title={isRtl ? 'إعادة تفعيل الاشتراك' : 'Reactivate Subscription'}
+                            >
+                              <Play size={13} />
+                            </button>
                           )}
                           {sub.status !== 'CANCELLED' && (
                             <button
                               onClick={() => handleCancelSub(sub.id)}
                               disabled={actionLoading}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#ef4444', cursor: 'pointer' }}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#f59e0b', cursor: 'pointer' }}
                               title={isRtl ? 'إلغاء الاشتراك' : 'Cancel Subscription'}
                             >
-                              <X size={13} />
+                              <Ban size={13} />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSubscriber(sub)}
+                            disabled={actionLoading}
+                            style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', cursor: 'pointer' }}
+                            title={isRtl ? 'حذف المشترك نهائياً' : 'Delete Permanently'}
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1719,11 +2107,49 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
             </div>
           </div>
 
+          {/* Contextual Bulk Action Bar (Invoices) */}
+          {selectedInvIds.length > 0 && (
+            <div style={{ padding: '10px 18px', borderBottom: `1px solid ${borderCard}`, backgroundColor: isDark ? 'rgba(37, 99, 235, 0.14)' : '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 700, color: isDark ? '#93c5fd' : '#1d4ed8' }}>
+                {isRtl ? `تم تحديد ${selectedInvIds.length} فاتورة` : `${selectedInvIds.length} selected`}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkInvoices('MARK_PAID')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(16, 185, 129, 0.35)', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ecfdf5', color: BRAND.green, fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <CheckCircle2 size={12} />{isRtl ? 'مدفوعة' : 'Mark Paid'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkInvoices('MARK_UNPAID')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(245, 158, 11, 0.35)', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <RotateCcw size={12} />{isRtl ? 'غير مدفوعة' : 'Mark Unpaid'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkInvoices('CANCEL')} style={{ padding: '5px 10px', borderRadius: '7px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: textPrimary, fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Ban size={12} />{isRtl ? 'إلغاء' : 'Void'}
+                </button>
+                <button type="button" disabled={actionLoading} onClick={() => handleBulkInvoices('DELETE')} style={{ padding: '5px 10px', borderRadius: '7px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#fee2e2', color: '#ef4444', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Trash2 size={12} />{isRtl ? 'حذف' : 'Delete'}
+                </button>
+                <button type="button" onClick={() => setSelectedInvIds([])} style={{ padding: '5px 9px', borderRadius: '7px', border: 'none', backgroundColor: 'transparent', color: textSecondary, fontSize: '11.5px', fontWeight: 600, cursor: 'pointer' }}>
+                  {isRtl ? 'مسح' : 'Clear'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Table */}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: isRtl ? 'right' : 'left', fontSize: '13px' }}>
               <thead>
                 <tr style={{ backgroundColor: bgSubCard, borderBottom: `1px solid ${borderCard}`, color: textSecondary, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '12px 10px 12px 16px', width: '36px' }}>
+                    <input
+                      type="checkbox"
+                      aria-label={isRtl ? 'تحديد الكل' : 'Select all invoices'}
+                      checked={filteredInvoices.length > 0 && filteredInvoices.every((i) => selectedInvIds.includes(i.id))}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedInvIds(filteredInvoices.map((i) => i.id));
+                        else setSelectedInvIds([]);
+                      }}
+                      style={{ width: '15px', height: '15px', cursor: 'pointer' }}
+                    />
+                  </th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'رقم الفاتورة' : 'Invoice #'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'العميل' : 'Customer'}</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>{isRtl ? 'المبلغ' : 'Amount'}</th>
@@ -1735,7 +2161,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               <tbody>
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ padding: '48px 16px', textAlign: 'center' }}>
+                    <td colSpan={7} style={{ padding: '48px 16px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                         <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: isDark ? '#1e293b' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', color: textSecondary }}>
                           <Receipt size={24} />
@@ -1753,10 +2179,22 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   filteredInvoices.map((inv) => (
                     <tr
                       key={inv.id}
-                      style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = isDark ? '#1e293b' : '#f8fafc'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                      style={{ borderBottom: `1px solid ${borderSubtle}`, transition: 'background-color 0.15s', backgroundColor: selectedInvIds.includes(inv.id) ? (isDark ? 'rgba(37, 99, 235, 0.1)' : '#f0f7ff') : 'transparent' }}
+                      onMouseEnter={(e) => { if (!selectedInvIds.includes(inv.id)) e.currentTarget.style.backgroundColor = isDark ? '#1e293b' : '#f8fafc'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = selectedInvIds.includes(inv.id) ? (isDark ? 'rgba(37, 99, 235, 0.1)' : '#f0f7ff') : 'transparent'; }}
                     >
+                      <td style={{ padding: '12px 10px 12px 16px', width: '36px' }}>
+                        <input
+                          type="checkbox"
+                          aria-label={inv.invoiceNumber}
+                          checked={selectedInvIds.includes(inv.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedInvIds((prev) => Array.from(new Set([...prev, inv.id])));
+                            else setSelectedInvIds((prev) => prev.filter((id) => id !== inv.id));
+                          }}
+                          style={{ width: '15px', height: '15px', cursor: 'pointer' }}
+                        />
+                      </td>
                       <td style={{ padding: '12px 16px' }}>
                         <button
                           onClick={() => setSelectedInvoice(inv)}
@@ -1857,7 +2295,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                               <MessageSquare size={13} />
                             </a>
                           )}
-                          {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
+                          {inv.status !== 'PAID' && (
                             <button
                               type="button"
                               onClick={() => handleMarkInvoicePaid(inv)}
@@ -1866,6 +2304,17 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                               title={isRtl ? 'تسجيل الفاتورة كمدفوعة يدوياً' : 'Mark as Paid'}
                             >
                               <CheckCircle2 size={13} />
+                            </button>
+                          )}
+                          {(inv.status === 'PAID' || inv.status === 'CANCELLED') && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkInvoiceUnpaid(inv)}
+                              disabled={actionLoading}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.1)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', cursor: 'pointer' }}
+                              title={isRtl ? 'تغيير الفاتورة إلى غير مدفوعة' : 'Mark as Unpaid'}
+                            >
+                              <RotateCcw size={13} />
                             </button>
                           )}
                           {(inv.status === 'PENDING' || inv.status === 'OVERDUE') && (
@@ -1882,12 +2331,21 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                               type="button"
                               onClick={() => handleCancelInvoice(inv)}
                               disabled={actionLoading}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#ef4444', cursor: 'pointer' }}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#f59e0b', cursor: 'pointer' }}
                               title={isRtl ? 'إلغاء الفاتورة' : 'Void Invoice'}
                             >
                               <Ban size={13} />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteInvoice(inv)}
+                            disabled={actionLoading}
+                            style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', cursor: 'pointer' }}
+                            title={isRtl ? 'حذف الفاتورة نهائياً' : 'Delete Invoice'}
+                          >
+                            <Trash2 size={13} />
+                          </button>
                           {getInvoiceCheckoutUrl(inv) && (
                             <a
                               href={getInvoiceCheckoutUrl(inv)!}
@@ -1953,11 +2411,16 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               }}
             >
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
                   <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: textPrimary }}>{plan.name}</h3>
-                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff', color: isDark ? '#a5b4fc' : '#4f46e5' }}>
-                    {plan.billingInterval}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '8px', backgroundColor: plan.isActive ? (isDark ? 'rgba(16, 185, 129, 0.16)' : '#ecfdf5') : (isDark ? '#1e293b' : '#f1f5f9'), color: plan.isActive ? BRAND.green : textSecondary }}>
+                      {plan.isActive ? (isRtl ? 'نشطة' : 'Active') : (isRtl ? 'متوقفة' : 'Paused')}
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '8px', backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#e0e7ff', color: isDark ? '#a5b4fc' : '#4f46e5' }}>
+                      {plan.billingInterval}
+                    </span>
+                  </div>
                 </div>
                 <p style={{ margin: '0 0 16px 0', fontSize: '12.5px', color: textSecondary, minHeight: '36px', lineHeight: 1.4 }}>
                   {plan.description || (isRtl ? 'لا يوجد وصف للخطة' : 'No description provided')}
@@ -1987,15 +2450,24 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     <Edit2 size={12} />
                     <span>{isRtl ? 'تعديل' : 'Edit'}</span>
                   </button>
-                  {plan.isActive && (
-                    <button
-                      onClick={() => handleDeactivatePlan(plan.id)}
-                      style={{ padding: '5px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#ef4444', fontSize: '11.5px', cursor: 'pointer' }}
-                      title={isRtl ? 'تعطيل الخطة' : 'Deactivate Plan'}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleTogglePlanActive(plan)}
+                    style={{ padding: '5px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: plan.isActive ? '#f59e0b' : BRAND.green, fontSize: '11.5px', cursor: 'pointer' }}
+                    title={plan.isActive ? (isRtl ? 'إيقاف الخطة مؤقتاً' : 'Pause Plan') : (isRtl ? 'تفعيل الخطة' : 'Activate Plan')}
+                  >
+                    {plan.isActive ? <Pause size={12} /> : <Play size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleDeletePlanPermanently(plan)}
+                    style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '11.5px', cursor: 'pointer' }}
+                    title={isRtl ? 'حذف الخطة نهائياً' : 'Delete Plan Permanently'}
+                  >
+                    <Trash2 size={12} />
+                  </button>
                 </div>
               </div>
             </div>
@@ -2244,17 +2716,30 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
             {/* Modal Footer */}
             <div style={{ padding: '16px 24px', borderTop: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {selectedInvoice.status !== 'PAID' && (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleMarkInvoicePaid(selectedInvoice)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>{isRtl ? 'تأكيد الدفع' : 'Mark Paid'}</span>
+                  </button>
+                )}
+                {(selectedInvoice.status === 'PAID' || selectedInvoice.status === 'CANCELLED') && (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleMarkInvoiceUnpaid(selectedInvoice)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7', border: isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a', color: isDark ? '#fbbf24' : '#d97706', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    <RotateCcw size={14} />
+                    <span>{isRtl ? 'تغيير لغير مدفوعة' : 'Mark Unpaid'}</span>
+                  </button>
+                )}
                 {(selectedInvoice.status === 'PENDING' || selectedInvoice.status === 'OVERDUE') && (
                   <>
-                    <button
-                      type="button"
-                      disabled={actionLoading}
-                      onClick={() => handleMarkInvoicePaid(selectedInvoice)}
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      <CheckCircle2 size={14} />
-                      <span>{isRtl ? 'تأكيد الدفع' : 'Mark Paid'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => handleResendInvoice(selectedInvoice.id)}
@@ -2267,13 +2752,22 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                       type="button"
                       disabled={actionLoading}
                       onClick={() => handleCancelInvoice(selectedInvoice)}
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: 'transparent', border: `1px solid ${borderCard}`, color: '#f59e0b', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
                     >
                       <Ban size={14} />
                       <span>{isRtl ? 'إلغاء' : 'Void'}</span>
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => handleDeleteInvoice(selectedInvoice)}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  <Trash2 size={14} />
+                  <span>{isRtl ? 'حذف' : 'Delete'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => handlePrintInvoice(selectedInvoice)}
@@ -2362,6 +2856,10 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   </strong>
                 </div>
                 <div>
+                  <span style={{ color: textSecondary, fontSize: '11px', display: 'block', marginBottom: '4px' }}>{isRtl ? 'حالة الدفع:' : 'Payment Status:'}</span>
+                  {renderLatestPaymentBadge(subscriberInvoices[0])}
+                </div>
+                <div>
                   <span style={{ color: textSecondary, fontSize: '11px', display: 'block', marginBottom: '4px' }}>{isRtl ? 'طريقة الدفع:' : 'Payment Method:'}</span>
                   {renderPaymentMethodBadge(
                     selectedSubscriber.metadata?.paymentMethod || subscriberInvoices[0]?.transaction?.paymentMethod,
@@ -2415,67 +2913,101 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                               {' · '}{isRtl ? 'الاستحقاق:' : 'Due:'} {formatDate(inv.dueDate)}
                             </div>
                           </div>
-                          {invUrl && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            {inv.status !== 'PAID' ? (
                               <button
                                 type="button"
-                                onClick={() => copyToClipboard(invUrl, `sub-modal-${inv.id}`)}
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '7px',
-                                  border: 'none',
-                                  backgroundColor: copiedId === `sub-modal-${inv.id}` ? BRAND.green : '#2563eb',
-                                  color: '#ffffff',
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                }}
+                                disabled={actionLoading}
+                                onClick={() => handleMarkInvoicePaid(inv)}
+                                style={{ padding: '6px 8px', borderRadius: '7px', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5', color: BRAND.green, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '11px', fontWeight: 700 }}
+                                title={isRtl ? 'تسجيل كمدفوعة' : 'Mark Paid'}
                               >
-                                {copiedId === `sub-modal-${inv.id}` ? <Check size={12} /> : <Copy size={12} />}
-                                <span>{copiedId === `sub-modal-${inv.id}` ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ الرابط' : 'Copy Link')}</span>
+                                <CheckCircle2 size={12} />
+                                <span>{isRtl ? 'مدفوعة' : 'Paid'}</span>
                               </button>
-                              {waUrl && (
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={() => handleMarkInvoiceUnpaid(inv)}
+                                style={{ padding: '6px 8px', borderRadius: '7px', border: isDark ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid #fde68a', backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#fffbeb', color: isDark ? '#fbbf24' : '#d97706', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '11px', fontWeight: 700 }}
+                                title={isRtl ? 'تغيير إلى غير مدفوعة' : 'Mark Unpaid'}
+                              >
+                                <RotateCcw size={12} />
+                                <span>{isRtl ? 'غير مدفوعة' : 'Unpaid'}</span>
+                              </button>
+                            )}
+                            {invUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(invUrl, `sub-modal-${inv.id}`)}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '7px',
+                                    border: 'none',
+                                    backgroundColor: copiedId === `sub-modal-${inv.id}` ? BRAND.green : '#2563eb',
+                                    color: '#ffffff',
+                                    fontSize: '11.5px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                  }}
+                                >
+                                  {copiedId === `sub-modal-${inv.id}` ? <Check size={12} /> : <Copy size={12} />}
+                                  <span>{copiedId === `sub-modal-${inv.id}` ? (isRtl ? 'تم النسخ' : 'Copied') : (isRtl ? 'نسخ الرابط' : 'Copy Link')}</span>
+                                </button>
+                                {waUrl && (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      padding: '6px 9px',
+                                      borderRadius: '7px',
+                                      border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0',
+                                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
+                                      color: BRAND.green,
+                                      textDecoration: 'none',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                    }}
+                                    title={isRtl ? 'إرسال عبر واتساب' : 'Send on WhatsApp'}
+                                  >
+                                    <MessageSquare size={13} />
+                                  </a>
+                                )}
                                 <a
-                                  href={waUrl}
+                                  href={invUrl}
                                   target="_blank"
-                                  rel="noopener noreferrer"
+                                  rel="noreferrer"
                                   style={{
                                     padding: '6px 9px',
                                     borderRadius: '7px',
-                                    border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0',
-                                    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ecfdf5',
-                                    color: BRAND.green,
+                                    border: `1px solid ${borderCard}`,
+                                    color: textPrimary,
                                     textDecoration: 'none',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                   }}
-                                  title={isRtl ? 'إرسال عبر واتساب' : 'Send on WhatsApp'}
+                                  title={isRtl ? 'فتح رابط الدفع' : 'Open checkout link'}
                                 >
-                                  <MessageSquare size={13} />
+                                  <ExternalLink size={13} />
                                 </a>
-                              )}
-                              <a
-                                href={invUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                  padding: '6px 9px',
-                                  borderRadius: '7px',
-                                  border: `1px solid ${borderCard}`,
-                                  color: textPrimary,
-                                  textDecoration: 'none',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                }}
-                                title={isRtl ? 'فتح رابط الدفع' : 'Open checkout link'}
-                              >
-                                <ExternalLink size={13} />
-                              </a>
-                            </div>
-                          )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              disabled={actionLoading}
+                              onClick={() => handleDeleteInvoice(inv)}
+                              style={{ padding: '6px 8px', borderRadius: '7px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                              title={isRtl ? 'حذف الفاتورة' : 'Delete Invoice'}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -2504,7 +3036,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   <Edit2 size={14} />
                   <span>{isRtl ? 'تعديل' : 'Edit'}</span>
                 </button>
-                {selectedSubscriber.status !== 'CANCELLED' && (
+                {selectedSubscriber.status !== 'CANCELLED' ? (
                   <button
                     onClick={() => handleTogglePause(selectedSubscriber)}
                     disabled={actionLoading}
@@ -2513,16 +3045,35 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                     {selectedSubscriber.status === 'PAUSED' ? <Play size={14} /> : <Pause size={14} />}
                     <span>{selectedSubscriber.status === 'PAUSED' ? (isRtl ? 'استئناف الاشتراك' : 'Resume') : (isRtl ? 'إيقاف مؤقت' : 'Pause')}</span>
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleReactivateSubscriber(selectedSubscriber)}
+                    disabled={actionLoading}
+                    style={{ flex: 1, padding: '10px', borderRadius: '10px', border: isDark ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid #a7f3d0', backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ecfdf5', color: BRAND.green, fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  >
+                    <Play size={14} />
+                    <span>{isRtl ? 'إعادة تفعيل' : 'Reactivate'}</span>
+                  </button>
                 )}
                 {selectedSubscriber.status !== 'CANCELLED' && (
                   <button
                     onClick={() => handleCancelSub(selectedSubscriber.id)}
                     disabled={actionLoading}
-                    style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ padding: '10px 14px', borderRadius: '10px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: '#f59e0b', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
                   >
                     {isRtl ? 'إلغاء الاشتراك' : 'Cancel'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSubscriber(selectedSubscriber)}
+                  disabled={actionLoading}
+                  style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <Trash2 size={14} />
+                  <span>{isRtl ? 'حذف نهائي' : 'Delete Permanently'}</span>
+                </button>
               </div>
             </div>
 
@@ -3021,14 +3572,27 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </label>
               </div>
 
-              <div style={{ paddingTop: '16px', borderTop: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <button
-                  type="button"
-                  onClick={() => handleDeactivatePlan(editingPlan.id)}
-                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  {isRtl ? 'تعطيل الخطة' : 'Deactivate Plan'}
-                </button>
+              <div style={{ paddingTop: '16px', borderTop: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleTogglePlanActive(editingPlan)}
+                    style={{ padding: '8px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: editingPlan.isActive ? '#f59e0b' : BRAND.green, fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    {editingPlan.isActive ? <Pause size={12} /> : <Play size={12} />}
+                    <span>{editingPlan.isActive ? (isRtl ? 'إيقاف مؤقت' : 'Pause') : (isRtl ? 'تفعيل' : 'Activate')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleDeletePlanPermanently(editingPlan)}
+                    style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.3)', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.1)' : '#fee2e2', color: '#ef4444', fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Trash2 size={12} />
+                    <span>{isRtl ? 'حذف نهائي' : 'Delete'}</span>
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button

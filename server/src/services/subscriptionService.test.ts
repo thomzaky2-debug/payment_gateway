@@ -586,7 +586,7 @@ test('getSubscriptionStats computes collection metrics and 7-day forecast; overd
   }
 })
 
-test('subscription routes support edit, on-demand invoice, mark-paid, and void invoice', async (t) => {
+test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, delete, reactivate, and bulk actions', async (t) => {
   const express = (await import('express')).default
   const { subscriptionRouter } = await import('../routes/subscriptionRoutes.js')
   process.env.TOKEN_PEPPER = process.env.TOKEN_PEPPER || 'test-sub-routes-pepper-at-least-32-chars'
@@ -597,12 +597,20 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
     clientFind: (db.client as any).findUnique,
     clientFindThrow: (db.client as any).findUniqueOrThrow,
     subFindFirst: (db.customerSubscription as any).findFirst,
+    subFindMany: (db.customerSubscription as any).findMany,
     subFindThrow: (db.customerSubscription as any).findUniqueOrThrow,
     subUpdate: (db.customerSubscription as any).update,
     subUpdateMany: (db.customerSubscription as any).updateMany,
+    subDelete: (db.customerSubscription as any).delete,
+    subDeleteMany: (db.customerSubscription as any).deleteMany,
+    planFindFirst: (db.customerSubscriptionPlan as any).findFirst,
+    planDelete: (db.customerSubscriptionPlan as any).delete,
     invFindFirst: (db.customerInvoice as any).findFirst,
+    invFindMany: (db.customerInvoice as any).findMany,
     invCreate: (db.customerInvoice as any).create,
     invUpdate: (db.customerInvoice as any).update,
+    invDelete: (db.customerInvoice as any).delete,
+    invDeleteMany: (db.customerInvoice as any).deleteMany,
     txCreate: (db.transaction as any).create,
     txUpdateMany: (db.transaction as any).updateMany,
     whCreate: (db.webhookLog as any).create,
@@ -614,12 +622,20 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
     ;(db.client as any).findUnique = orig.clientFind
     ;(db.client as any).findUniqueOrThrow = orig.clientFindThrow
     ;(db.customerSubscription as any).findFirst = orig.subFindFirst
+    ;(db.customerSubscription as any).findMany = orig.subFindMany
     ;(db.customerSubscription as any).findUniqueOrThrow = orig.subFindThrow
     ;(db.customerSubscription as any).update = orig.subUpdate
     ;(db.customerSubscription as any).updateMany = orig.subUpdateMany
+    ;(db.customerSubscription as any).delete = orig.subDelete
+    ;(db.customerSubscription as any).deleteMany = orig.subDeleteMany
+    ;(db.customerSubscriptionPlan as any).findFirst = orig.planFindFirst
+    ;(db.customerSubscriptionPlan as any).delete = orig.planDelete
     ;(db.customerInvoice as any).findFirst = orig.invFindFirst
+    ;(db.customerInvoice as any).findMany = orig.invFindMany
     ;(db.customerInvoice as any).create = orig.invCreate
     ;(db.customerInvoice as any).update = orig.invUpdate
+    ;(db.customerInvoice as any).delete = orig.invDelete
+    ;(db.customerInvoice as any).deleteMany = orig.invDeleteMany
     ;(db.transaction as any).create = orig.txCreate
     ;(db.transaction as any).updateMany = orig.txUpdateMany
     ;(db.webhookLog as any).create = orig.whCreate
@@ -656,8 +672,11 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
     client: merchant,
   }
   const invoices = new Map<string, any>()
+  const transactions = new Map<string, any>()
+  const plans = new Map<string, any>([['plan_adv_1', { id: 'plan_adv_1', clientId: merchant.id, name: 'Plus' }]])
   const txUpdates: any[] = []
   let subRestored = false
+  let subDeleted = false
 
   ;(db.authSession as any).findUnique = async () => ({
     id: 'sess_adv', kind: 'MERCHANT', clientId: merchant.id,
@@ -666,25 +685,87 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
   ;(db.authSession as any).updateMany = async () => ({ count: 1 })
   ;(db.client as any).findUnique = async () => merchant
   ;(db.client as any).findUniqueOrThrow = async () => merchant
-  ;(db.customerSubscription as any).findFirst = async ({ where }: any) => where.id === sub.id ? sub : null
+  ;(db.customerSubscription as any).findFirst = async ({ where }: any) => where.id === sub.id && !subDeleted ? sub : null
+  ;(db.customerSubscription as any).findMany = async ({ where }: any) => {
+    if (subDeleted) return []
+    if (where.id?.in && !where.id.in.includes(sub.id)) return []
+    const latest = Array.from(invoices.values()).filter((i) => i.subscriptionId === sub.id).at(-1)
+    return [{ ...sub, invoices: latest ? [latest] : [] }]
+  }
   ;(db.customerSubscription as any).findUniqueOrThrow = async () => sub
   ;(db.customerSubscription as any).update = async ({ data }: any) => Object.assign(sub, data)
   ;(db.customerSubscription as any).updateMany = async ({ data }: any) => {
     if (data.status === 'ACTIVE') subRestored = true
+    Object.assign(sub, data)
     return { count: 1 }
   }
-  ;(db.transaction as any).create = async ({ data }: any) => ({ id: 'tx_adv_1', sessionId: 'sess_adv_1', ...data })
-  ;(db.transaction as any).updateMany = async (args: any) => { txUpdates.push(args); return { count: 1 } }
+  ;(db.customerSubscription as any).delete = async () => { subDeleted = true; return sub }
+  ;(db.customerSubscription as any).deleteMany = async () => { subDeleted = true; return { count: 1 } }
+  ;(db.customerSubscriptionPlan as any).findFirst = async ({ where }: any) => plans.get(where.id) || null
+  ;(db.customerSubscriptionPlan as any).delete = async ({ where }: any) => {
+    const p = plans.get(where.id)
+    plans.delete(where.id)
+    return p
+  }
+  ;(db.transaction as any).create = async ({ data }: any) => {
+    const tx = { id: `tx_adv_${transactions.size + 1}`, sessionId: `sess_adv_${transactions.size + 1}`, ...data }
+    transactions.set(tx.id, tx)
+    return tx
+  }
+  ;(db.transaction as any).updateMany = async (args: any) => {
+    txUpdates.push(args)
+    let count = 0
+    const ids: string[] = args.where.id?.in ? args.where.id.in : args.where.id ? [args.where.id] : []
+    for (const id of ids) {
+      const tx = transactions.get(id)
+      if (!tx) continue
+      if (args.where.status && typeof args.where.status === 'string' && tx.status !== args.where.status) continue
+      if (args.where.status?.in && !args.where.status.in.includes(tx.status)) continue
+      if (args.where.OR) {
+        const matched = args.where.OR.some((cond: any) =>
+          (cond.detectedRef && tx.detectedRef === cond.detectedRef) ||
+          (cond.status && tx.status === cond.status)
+        )
+        if (!matched) continue
+      }
+      Object.assign(tx, args.data)
+      count++
+    }
+    return { count }
+  }
   ;(db.customerInvoice as any).create = async ({ data }: any) => {
     const inv = { id: `inv_adv_${invoices.size + 1}`, ...data }
     invoices.set(inv.id, inv)
     return inv
   }
   ;(db.customerInvoice as any).findFirst = async ({ where }: any) => invoices.get(where.id) || null
+  ;(db.customerInvoice as any).findMany = async ({ where }: any) => {
+    return Array.from(invoices.values()).filter((inv) => {
+      if (where.id?.in && !where.id.in.includes(inv.id)) return false
+      if (where.subscriptionId && inv.subscriptionId !== where.subscriptionId) return false
+      if (where.subscriptionId?.in && !where.subscriptionId.in.includes(inv.subscriptionId)) return false
+      return true
+    })
+  }
   ;(db.customerInvoice as any).update = async ({ where, data }: any) => {
     const inv = invoices.get(where.id)
     Object.assign(inv, data)
     return inv
+  }
+  ;(db.customerInvoice as any).delete = async ({ where }: any) => {
+    const inv = invoices.get(where.id)
+    invoices.delete(where.id)
+    return inv
+  }
+  ;(db.customerInvoice as any).deleteMany = async ({ where }: any) => {
+    let count = 0
+    for (const [id, inv] of Array.from(invoices.entries())) {
+      if (where.subscriptionId === inv.subscriptionId || (where.subscriptionId?.in && where.subscriptionId.in.includes(inv.subscriptionId))) {
+        invoices.delete(id)
+        count++
+      }
+    }
+    return { count }
   }
   ;(db.webhookLog as any).create = async ({ data }: any) => data
   ;(db as any).$transaction = async (cb: any) => cb(db)
@@ -739,6 +820,69 @@ test('subscription routes support edit, on-demand invoice, mark-paid, and void i
     assert.equal(cancelRes.status, 200)
     assert.equal(invoices.get(invBody2.invoice.id).status, 'CANCELLED')
     assert.equal(txUpdates.at(-1).data.status, 'REJECTED')
+
+    // 5. Mark unpaid reverts manual PAID invoice + manual tx ref, without overwriting bank-detected refs
+    const unpaidRes = await fetch(`${base}/invoices/${invBody.invoice.id}/mark-unpaid`, { method: 'POST', headers })
+    assert.equal(unpaidRes.status, 200)
+    assert.equal(invoices.get(invBody.invoice.id).status, 'PENDING')
+    assert.equal(invoices.get(invBody.invoice.id).paidAt, null)
+    assert.equal(transactions.get(invBody.transaction.id).status, 'PENDING')
+    assert.equal(transactions.get(invBody.transaction.id).detectedRef, null)
+
+    // Simulate a real bank-confirmed transaction: mark-unpaid must NOT wipe it
+    invoices.get(invBody.invoice.id).status = 'PAID'
+    transactions.get(invBody.transaction.id).status = 'CONFIRMED'
+    transactions.get(invBody.transaction.id).detectedRef = 'IPN_REAL_BANK_REF_999'
+    const unpaidBankRes = await fetch(`${base}/invoices/${invBody.invoice.id}/mark-unpaid`, { method: 'POST', headers })
+    assert.equal(unpaidBankRes.status, 200)
+    assert.equal(invoices.get(invBody.invoice.id).status, 'PENDING')
+    assert.equal(transactions.get(invBody.transaction.id).status, 'CONFIRMED')
+    assert.equal(transactions.get(invBody.transaction.id).detectedRef, 'IPN_REAL_BANK_REF_999')
+
+    // 6. Bulk invoice mark-paid & delete invoice
+    const bulkInvRes = await fetch(`${base}/invoices/bulk`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ids: [invBody.invoice.id, invBody2.invoice.id], action: 'MARK_PAID' }),
+    })
+    assert.equal(bulkInvRes.status, 200)
+    assert.equal((await bulkInvRes.json() as any).affected, 2)
+    assert.equal(invoices.get(invBody.invoice.id).status, 'PAID')
+    assert.equal(invoices.get(invBody2.invoice.id).status, 'PAID')
+
+    const delInvRes = await fetch(`${base}/invoices/${invBody2.invoice.id}`, { method: 'DELETE', headers })
+    assert.equal(delInvRes.status, 200)
+    assert.equal(invoices.has(invBody2.invoice.id), false)
+
+    // 7. Cancel + reactivate subscriber clears canceledAt
+    const cancelSubRes = await fetch(`${base}/sub_adv_1`, { method: 'DELETE', headers })
+    assert.equal(cancelSubRes.status, 200)
+    assert.equal(sub.status, 'CANCELLED')
+    const resumeSubRes = await fetch(`${base}/sub_adv_1/resume`, { method: 'PATCH', headers })
+    assert.equal(resumeSubRes.status, 200)
+    assert.equal(sub.status, 'ACTIVE')
+    assert.equal((sub as any).canceledAt, null)
+
+    // 8. Bulk subscriber pause
+    const bulkSubRes = await fetch(`${base}/bulk`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ids: ['sub_adv_1'], action: 'PAUSE' }),
+    })
+    assert.equal(bulkSubRes.status, 200)
+    assert.equal((await bulkSubRes.json() as any).affected, 1)
+    assert.equal(sub.status, 'PAUSED')
+
+    // 9. Permanent delete plan
+    const delPlanRes = await fetch(`${base}/plans/plan_adv_1?permanent=true`, { method: 'DELETE', headers })
+    assert.equal(delPlanRes.status, 200)
+    assert.equal(plans.has('plan_adv_1'), false)
+
+    // 10. Permanent delete subscriber removes subscriber and its invoices
+    const delSubRes = await fetch(`${base}/sub_adv_1?permanent=true`, { method: 'DELETE', headers })
+    assert.equal(delSubRes.status, 200)
+    assert.equal(subDeleted, true)
+    assert.equal(invoices.size, 0)
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
