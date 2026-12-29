@@ -888,3 +888,114 @@ test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, del
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('confirmOrdinaryCheckout auto-learns customer InstaPay/Vodafone Cash account on first confirmed invoice', async () => {
+  const { confirmOrdinaryCheckout } = await import('./settlementService.js')
+  const webhooks: any[] = []
+  let learnedSub: any = null
+
+  const mockSub = {
+    id: 'sub_learn_1',
+    clientId: 'cl_learn',
+    status: 'ACTIVE',
+    senderHandle: null,
+    nextBillingAt: new Date('2027-01-29T00:00:00Z'),
+    metadata: { paymentMethod: 'CUSTOMER_CHOICE', userId: 'usr_99' },
+  }
+  const mockTx = {
+    id: 'tx_learn_1',
+    sessionId: 'sess_learn_1',
+    clientId: 'cl_learn',
+    paymentMethod: 'VODAFONE_CASH',
+    senderHandle: '01077778888',
+    amountEgp: 300,
+    amountCents: 30000,
+    currency: 'EGP',
+    purpose: 'CHECKOUT',
+    status: 'CONFIRMED',
+    detectedAt: new Date('2026-12-29T12:00:00Z'),
+    detectedRef: 'VF_REF_123',
+    detectedAmountEgp: 300,
+    detectedAmountCents: 30000,
+    createdAt: new Date('2026-12-29T11:55:00Z'),
+    expiresAt: new Date('2027-01-05T00:00:00Z'),
+  }
+  const mockClient = {
+    id: 'cl_learn',
+    webhookUrl: 'https://learn.example/webhook',
+  }
+
+  const orig = {
+    transaction: db.$transaction,
+    txUpdateMany: (db.transaction as any).updateMany,
+    txFindUnique: (db.transaction as any).findUniqueOrThrow,
+    clientUpdate: (db.client as any).update,
+    clientFindUnique: (db.client as any).findUniqueOrThrow,
+    invFindFirst: (db.customerInvoice as any).findFirst,
+    invUpdateMany: (db.customerInvoice as any).updateMany,
+    subUpdate: (db.customerSubscription as any).update,
+    subUpdateMany: (db.customerSubscription as any).updateMany,
+    whCreate: (db.webhookLog as any).create,
+  }
+
+  ;(db as any).$transaction = async (cb: any) => cb(db)
+  ;(db.transaction as any).updateMany = async () => ({ count: 1 })
+  ;(db.transaction as any).findUniqueOrThrow = async () => mockTx
+  ;(db.client as any).update = async () => mockClient
+  ;(db.client as any).findUniqueOrThrow = async () => mockClient
+  ;(db.customerInvoice as any).findFirst = async () => ({
+    id: 'inv_learn_1',
+    invoiceNumber: 'INV-LEARN-1',
+    subscriptionId: mockSub.id,
+    customerName: 'Salma',
+    customerEmail: 'salma@example.com',
+    amountEgp: 300,
+    billingPeriodStart: new Date('2026-12-29T00:00:00Z'),
+    billingPeriodEnd: new Date('2027-01-29T00:00:00Z'),
+    metadata: null,
+    subscription: mockSub,
+  })
+  ;(db.customerInvoice as any).updateMany = async () => ({ count: 1 })
+  ;(db.customerSubscription as any).update = async ({ data }: any) => {
+    learnedSub = { ...mockSub, ...data }
+    return learnedSub
+  }
+  ;(db.customerSubscription as any).updateMany = async () => ({ count: 1 })
+  ;(db.webhookLog as any).create = async ({ data }: any) => {
+    webhooks.push(data)
+    return data
+  }
+
+  try {
+    const result = await confirmOrdinaryCheckout({
+      transactionId: mockTx.id,
+      clientId: mockClient.id,
+      allowedStatuses: ['PENDING'],
+      senderHandle: '01077778888',
+      paymentMethod: 'VODAFONE_CASH',
+      detectedRef: 'VF_REF_123',
+      detectedAt: mockTx.detectedAt,
+      detectedAmountEgp: 300,
+      detectedAmountCents: 30000,
+    })
+    assert.equal(result?.newlyConfirmed, true)
+    assert.equal((learnedSub?.metadata as any)?.vodafoneCashWallet, '01077778888')
+    const paidWh = webhooks.find((w) => w.event === 'subscription.invoice_paid')
+    assert.ok(paidWh)
+    const parsed = JSON.parse(paidWh.payload)
+    assert.equal(parsed.data.paymentMethod, 'VODAFONE_CASH')
+    assert.equal(parsed.data.manual, false)
+    assert.deepEqual(parsed.data.metadata, { userId: 'usr_99' })
+  } finally {
+    ;(db as any).$transaction = orig.transaction
+    ;(db.transaction as any).updateMany = orig.txUpdateMany
+    ;(db.transaction as any).findUniqueOrThrow = orig.txFindUnique
+    ;(db.client as any).update = orig.clientUpdate
+    ;(db.client as any).findUniqueOrThrow = orig.clientFindUnique
+    ;(db.customerInvoice as any).findFirst = orig.invFindFirst
+    ;(db.customerInvoice as any).updateMany = orig.invUpdateMany
+    ;(db.customerSubscription as any).update = orig.subUpdate
+    ;(db.customerSubscription as any).updateMany = orig.subUpdateMany
+    ;(db.webhookLog as any).create = orig.whCreate
+  }
+})

@@ -745,6 +745,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
         { id: 'endpoint-create', label: 'POST /v1/checkout/create', icon: Terminal, badge: 'POST', badgeColor: '#38bdf8' },
         { id: 'endpoint-status', label: 'GET /v1/checkout/status', icon: Terminal, badge: 'GET', badgeColor: BRAND.green },
         { id: 'endpoint-public', label: 'GET /checkout/:id', icon: Terminal, badge: 'GET', badgeColor: BRAND.green },
+        { id: 'endpoint-subscriptions', label: isRtl ? 'الاشتراكات والفواتير API' : 'Subscriptions & Invoices API', icon: RefreshCw, badge: 'v1', badgeColor: '#a855f7' },
       ]
     },
     {
@@ -1938,6 +1939,157 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
               </p>
             </div>
           </div>
+            </details>
+          </section>
+
+          {/* ──────────────── SECTION 3B: SUBSCRIPTIONS & INVOICES API ──────────────── */}
+          <section id="endpoint-subscriptions" style={{ marginBottom: '24px', scrollMarginTop: '90px' }}>
+            <details>
+              <summary style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', listStyle: 'none' }}>
+                <div style={{ width: '4px', height: '22px', backgroundColor: '#a855f7', borderRadius: '2px' }} />
+                <h2 style={{ fontSize: '22px', fontWeight: 800, color: textPrimary, margin: 0 }}>
+                  {isRtl ? 'الاشتراكات المتكررة والفواتير (/api/v1/subscriptions)' : 'Subscriptions & Invoices API (/api/v1/subscriptions)'}
+                </h2>
+                <span style={{ marginInlineStart: 'auto', color: textSecondary, display: 'flex' }}><ChevronDown size={16} /></span>
+              </summary>
+              <div style={{ paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <p style={{ fontSize: '14px', lineHeight: 1.6, color: textSecondary, margin: 0 }}>
+                  {isRtl
+                    ? 'اربط خطط الاشتراك والفواتير الدورية والفواتير الفورية لمرة واحدة مباشرةً مع موقعك أو تطبيقك باستخدام نفس مفتاح API (Authorization: Bearer egp_live_...). إذا لم يكن لديك حساب إنستاباي أو محفظة العميل، اتركهما فارغين وسيقوم العميل بإدخالهما في صفحة الدفع ويتعلم النظام بياناته تلقائياً للتجديدات القادمة.'
+                    : 'Integrate recurring billing schedules, plans, and standalone one-time immediate invoices directly into your website or app using your existing API key (Authorization: Bearer egp_live_...). Both senderHandle and vodafoneCashWallet are optional — customers enter their own account at checkout, and NilePay auto-learns it on first confirmed payment for future renewals.'}
+                </p>
+
+                <div style={{ borderRadius: '12px', border: `1px solid ${borderCard}`, backgroundColor: isDark ? 'rgba(168, 85, 247, 0.08)' : '#faf5ff', padding: '14px 16px', fontSize: '13px', lineHeight: 1.6, color: textPrimary }}>
+                  <strong style={{ display: 'block', marginBottom: '6px' }}>
+                    {isRtl ? 'خيارات التحصيل الفوري (دفعة واحدة):' : 'Collect at Once (Immediate Payment Options):'}
+                  </strong>
+                  <ul style={{ margin: 0, paddingInlineStart: '18px', color: textSecondary }}>
+                    <li><strong style={{ color: textPrimary }}>chargeNow: true</strong> — {isRtl ? 'افتراضي عند الإنشاء عبر API، ويُرجع checkoutUrl فوراً في نفس الاستجابة.' : 'Default on POST /api/v1/subscriptions; returns checkoutUrl immediately.'}</li>
+                    <li><strong style={{ color: textPrimary }}>upfrontCycles: 3</strong> — {isRtl ? 'تحصيل عدة دورات مقدماً في رابط دفع واحد مع ترحيل تاريخ الفوترة القادم تلقائياً.' : 'Collect multiple billing cycles upfront in a single checkout link and advance nextBillingAt accordingly.'}</li>
+                    <li><strong style={{ color: textPrimary }}>POST /api/v1/subscriptions/invoices</strong> — {isRtl ? 'إصدار فاتورة فورية لمرة واحدة بدون جدول تكرار.' : 'Issue a standalone one-time immediate invoice with no recurring schedule.'}</li>
+                  </ul>
+                </div>
+
+                <div style={{ borderRadius: '12px', border: `1px solid ${borderCard}`, overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: isRtl ? 'right' : 'left' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: isDark ? '#0f172a' : '#f8fafc', borderBottom: `1px solid ${borderCard}`, color: textSecondary }}>
+                        <th style={{ padding: '10px 12px' }}>Method</th>
+                        <th style={{ padding: '10px 12px' }}>Endpoint</th>
+                        <th style={{ padding: '10px 12px' }}>{isRtl ? 'الوصف' : 'Description'}</th>
+                      </tr>
+                    </thead>
+                    <tbody style={{ color: textPrimary }}>
+                      {[
+                        ['GET', '/api/v1/subscriptions/stats', 'MRR, collection rate, 7-day forecast'],
+                        ['GET/POST', '/api/v1/subscriptions/plans', 'List or create subscription plans'],
+                        ['PATCH/DELETE', '/api/v1/subscriptions/plans/:id', 'Update, pause, activate, or ?permanent=true delete plan'],
+                        ['POST', '/api/v1/subscriptions', 'Create subscription (supports Idempotency-Key, chargeNow, upfrontCycles, returnUrl, metadata)'],
+                        ['GET', '/api/v1/subscriptions', 'List/filter subscribers (?status=&email=&search=&page=&limit=)'],
+                        ['GET/PATCH/DELETE', '/api/v1/subscriptions/:id', 'Fetch, edit, cancel, or ?permanent=true delete subscriber'],
+                        ['POST', '/api/v1/subscriptions/:id/invoices', 'Issue on-demand invoice ({ cycles?, returnUrl? })'],
+                        ['POST', '/api/v1/subscriptions/:id/pause|resume|cancel', 'Lifecycle transitions + signed webhooks'],
+                        ['GET/POST', '/api/v1/subscriptions/invoices', 'List invoices or create a one-time immediate invoice'],
+                        ['POST', '/api/v1/subscriptions/invoices/:id/mark-paid|mark-unpaid|void|resend', 'Invoice payment controls'],
+                        ['DELETE', '/api/v1/subscriptions/invoices/:id', 'Delete invoice and reject any pending checkout'],
+                      ].map(([method, endpoint, desc]) => (
+                        <tr key={endpoint} style={{ borderBottom: `1px solid ${borderCard}` }}>
+                          <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: accentSky, whiteSpace: 'nowrap' }}>{method}</td>
+                          <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: textPrimary }}>{endpoint}</td>
+                          <td style={{ padding: '8px 12px', color: textSecondary }}>{desc}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: textSecondary }}>cURL — Create Subscription (Upfront 3 Cycles)</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(`curl -X POST ${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: sub_user_42_plan_pro_1" \\
+  -d '{
+    "planId": "YOUR_PLAN_ID",
+    "customerName": "Ahmed Ali",
+    "customerEmail": "ahmed@example.com",
+    "paymentMethod": "CUSTOMER_CHOICE",
+    "chargeNow": true,
+    "upfrontCycles": 3,
+    "returnUrl": "https://your-store.example/billing/success",
+    "metadata": { "userId": "usr_42" }
+  }'`, 'sub-curl')}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 9px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textPrimary, fontSize: '11px', cursor: 'pointer' }}
+                    >
+                      {copiedId === 'sub-curl' ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedId === 'sub-curl' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <pre style={{ margin: 0, padding: '14px', borderRadius: '10px', backgroundColor: '#0b101e', color: '#e2e8f0', fontSize: '12px', overflowX: 'auto', border: `1px solid ${borderCard}` }}>
+{`curl -X POST ${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: sub_user_42_plan_pro_1" \\
+  -d '{
+    "planId": "YOUR_PLAN_ID",
+    "customerName": "Ahmed Ali",
+    "customerEmail": "ahmed@example.com",
+    "paymentMethod": "CUSTOMER_CHOICE",
+    "chargeNow": true,
+    "upfrontCycles": 3,
+    "returnUrl": "https://your-store.example/billing/success",
+    "metadata": { "userId": "usr_42" }
+  }'`}
+                  </pre>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: textSecondary, display: 'block', marginBottom: '6px' }}>Node.js — One-Time Immediate Invoice</span>
+                    <pre style={{ margin: 0, padding: '12px', borderRadius: '10px', backgroundColor: '#0b101e', color: '#e2e8f0', fontSize: '11.5px', overflowX: 'auto', border: `1px solid ${borderCard}` }}>
+{`const res = await fetch('${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions/invoices', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer ' + process.env.NILEPAY_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    customerName: 'Ahmed Ali',
+    customerEmail: 'ahmed@example.com',
+    amountEgp: 500,
+    dueInDays: 7,
+    returnUrl: 'https://your-store.example/invoice/paid',
+    metadata: { orderId: 'inv_99' },
+  }),
+});
+const { checkoutUrl } = await res.json();`}
+                    </pre>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: textSecondary, display: 'block', marginBottom: '6px' }}>Python & PHP — Events List</span>
+                    <pre style={{ margin: 0, padding: '12px', borderRadius: '10px', backgroundColor: '#0b101e', color: '#e2e8f0', fontSize: '11.5px', overflowX: 'auto', border: `1px solid ${borderCard}` }}>
+{`# Python (requests)
+r = requests.post(
+  "${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions",
+  headers={"Authorization": f"Bearer {API_KEY}"},
+  json={"customerName": "Ahmed", "customerEmail": "a@b.com", "amountEgp": 250}
+)
+checkout_url = r.json()["checkoutUrl"]
+
+// Signed webhook events:
+// subscription.created
+// subscription.invoice_created
+// subscription.invoice_paid (manual: true|false)
+// subscription.invoice_reminder
+// subscription.past_due
+// subscription.paused | resumed | cancelled`}
+                    </pre>
+                  </div>
+                </div>
+              </div>
             </details>
           </section>
 

@@ -303,7 +303,11 @@ export function CheckoutPayPage() {
         if (data.ok && data.checkout) {
           setCheckout(data.checkout);
           setTimeLeft(data.checkout.secondsRemaining || 0);
-          if (data.checkout.senderHandle && data.checkout.senderHandle !== 'pending@instapay') {
+          if (
+            data.checkout.senderHandle &&
+            data.checkout.senderHandle !== 'pending@instapay' &&
+            data.checkout.senderHandle !== 'pending@vodafone'
+          ) {
             const usernameOnly = data.checkout.senderHandle.replace(/@instapay$/i, '').replace(/^@/, '');
             setSenderInput(usernameOnly);
           }

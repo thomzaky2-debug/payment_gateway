@@ -545,6 +545,9 @@ export const customerSubscriptionsApi = {
     description?: string
     firstBillingDate?: string
     generateFirstInvoiceNow?: boolean
+    chargeNow?: boolean
+    upfrontCycles?: number
+    returnUrl?: string
   }) {
     const res = await api.post('/subscriptions', data)
     return res.data
@@ -568,8 +571,23 @@ export const customerSubscriptionsApi = {
     const res = await api.patch(`/subscriptions/${id}`, data)
     return res.data
   },
-  async generateInvoiceNow(id: string) {
-    const res = await api.post(`/subscriptions/${id}/invoice`)
+  async generateInvoiceNow(id: string, opts?: { cycles?: number; returnUrl?: string }) {
+    const res = await api.post(`/subscriptions/${id}/invoice`, opts ?? {})
+    return res.data
+  },
+  async createOneTimeInvoice(data: {
+    customerName: string
+    customerEmail: string
+    customerPhone?: string
+    vodafoneCashWallet?: string
+    senderHandle?: string
+    paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
+    amountEgp: number
+    dueInDays?: number
+    description?: string
+    returnUrl?: string
+  }) {
+    const res = await api.post('/subscriptions/invoices/one-time', data)
     return res.data
   },
   async pauseSubscription(id: string) {

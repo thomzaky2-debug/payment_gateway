@@ -141,3 +141,58 @@ Do not use example handles or mock secrets for live payments. A live checkout re
 ## 4. Launch acceptance checks
 
 Start with every item unchecked. Verify checkout create/retry/conflict behavior; valid and invalid signatures; timestamp rejection; duplicate deliveries; unknown sessions; amount/currency mismatches; underpaid/overpaid/expired handling; no fulfillment from browser return; process restart persistence; status reconciliation; key rotation; and failed-delivery logs. `npm test` covers fulfillment and verification. The repository additionally runs a local end-to-end HTTP flow and real-PostgreSQL gateway concurrency tests.
+
+---
+
+## 5. Recurring Subscriptions & Invoices API (`/api/v1/subscriptions`)
+
+Authenticate every request with `Authorization: Bearer <merchant-api-key>`. All resources are strictly scoped to your merchant account.
+
+### Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/subscriptions/stats` | MRR, active/paused/past-due counts, collection rate, 7-day forecast |
+| `GET` | `/api/v1/subscriptions/plans` | List active plans (`?includeInactive=true` for paused plans) |
+| `POST` | `/api/v1/subscriptions/plans` | Create a reusable recurring plan |
+| `PATCH` | `/api/v1/subscriptions/plans/:id` | Update, pause, or reactivate a plan |
+| `DELETE` | `/api/v1/subscriptions/plans/:id` | Deactivate plan (`?permanent=true` deletes permanently) |
+| `POST` | `/api/v1/subscriptions` | Create subscription (defaults to `chargeNow: true`; supports `Idempotency-Key`, `upfrontCycles`, `returnUrl`, `metadata`) |
+| `GET` | `/api/v1/subscriptions` | List/filter subscriptions (`?status=&email=&search=&page=&limit=`) |
+| `GET` | `/api/v1/subscriptions/:id` | Fetch subscription and recent 50 invoices with live `checkoutUrl` |
+| `PATCH` | `/api/v1/subscriptions/:id` | Update subscriber, payment method, wallet, `returnUrl`, or `metadata` |
+| `POST` | `/api/v1/subscriptions/:id/invoices` | Issue an on-demand invoice (`{ cycles?, returnUrl? }`) |
+| `POST` | `/api/v1/subscriptions/:id/pause` | Pause billing schedule |
+| `POST` | `/api/v1/subscriptions/:id/resume` | Resume or reactivate a paused/cancelled subscription |
+| `POST` | `/api/v1/subscriptions/:id/cancel` | Cancel subscription (`DELETE /:id?permanent=true` deletes permanently) |
+| `GET` | `/api/v1/subscriptions/invoices` | List/filter invoices (`?status=&subscriptionId=&email=&search=&page=&limit=`) |
+| `POST` | `/api/v1/subscriptions/invoices` | Create a **one-time immediate invoice** (no recurring schedule) |
+| `GET` | `/api/v1/subscriptions/invoices/:id` | Fetch invoice with live `checkoutUrl` and linked transaction |
+| `POST` | `/api/v1/subscriptions/invoices/:id/mark-paid` | Manually mark paid (fires `subscription.invoice_paid` with `manual: true`) |
+| `POST` | `/api/v1/subscriptions/invoices/:id/mark-unpaid` | Revert to `PENDING` (never overwrites real bank-confirmed refs) |
+| `POST` | `/api/v1/subscriptions/invoices/:id/void` | Void an unpaid invoice and reject its pending checkout |
+| `POST` | `/api/v1/subscriptions/invoices/:id/resend` | Resend invoice reminder email & fire `subscription.invoice_reminder` |
+| `DELETE` | `/api/v1/subscriptions/invoices/:id` | Permanently delete invoice and reject any pending checkout |
+
+### Collecting Without Client Payment Details & Auto-Learn
+
+`senderHandle` (InstaPay) and `vodafoneCashWallet` (Vodafone Cash) are **optional**. When omitted, the customer enters their own account on the hosted checkout page (`checkoutUrl`). Once the first payment is confirmed, NilePay **auto-learns** that verified InstaPay handle or Vodafone Cash wallet onto the subscription for future renewals without overwriting an already-saved value.
+
+### Pay-at-Once Options
+
+Because InstaPay and Vodafone Cash are customer-authorized push transfers (not card auto-debit), you can collect immediately using:
+
+1. **Immediate first invoice (`chargeNow: true`, default on API create):** returns `checkoutUrl` directly in `POST /api/v1/subscriptions`.
+2. **Multi-cycle upfront collection (`upfrontCycles: 3` or `{ cycles: 3 }` on `POST /:id/invoices`):** collects multiple cycles in a single checkout link and advances `nextBillingAt` by all paid cycles.
+3. **One-Time Immediate Invoice (`POST /api/v1/subscriptions/invoices`):** issues a standalone invoice with no recurring schedule.
+
+### Webhook Events
+
+All events are signed with the same HMAC-SHA256 `X-Instapay-Signature` header and carry your public `metadata` (internal keys such as `paymentMethod`, `vodafoneCashWallet`, `returnUrl`, `idempotencyKey`, `upfrontCycles`, and `oneTime` are stripped from `metadata`):
+
+- `subscription.created`
+- `subscription.invoice_created` (includes `checkoutUrl`, `paymentMethod`, `allowPaymentChoice`, `cycles`/`oneTime`, `billingPeriodStart`, `billingPeriodEnd`, `metadata`)
+- `subscription.invoice_paid` (includes `paymentMethod`, `billingPeriodStart`, `billingPeriodEnd`, `nextBillingAt`, `manual`, `metadata`)
+- `subscription.invoice_reminder` (includes live `checkoutUrl`, `metadata`)
+- `subscription.past_due` (includes live `checkoutUrl`, `metadata`)
+- `subscription.paused` / `subscription.resumed` / `subscription.cancelled`

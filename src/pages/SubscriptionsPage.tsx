@@ -108,6 +108,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   // Modals
   const [showNewSubModal, setShowNewSubModal] = useState(false);
   const [showNewPlanModal, setShowNewPlanModal] = useState(false);
+  const [showOneTimeInvModal, setShowOneTimeInvModal] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
   const [selectedSubscriber, setSelectedSubscriber] = useState<any>(null);
   const [subscriberInvoices, setSubscriberInvoices] = useState<any[]>([]);
@@ -130,6 +131,20 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   const [subFirstBillingDate, setSubFirstBillingDate] = useState('');
   const [subDesc, setSubDesc] = useState('');
   const [subGenerateFirstNow, setSubGenerateFirstNow] = useState(true);
+  const [subUpfrontCycles, setSubUpfrontCycles] = useState('1');
+  const [subReturnUrl, setSubReturnUrl] = useState('');
+
+  // Form states for One-Time Immediate Invoice
+  const [otCustomerName, setOtCustomerName] = useState('');
+  const [otCustomerEmail, setOtCustomerEmail] = useState('');
+  const [otCustomerPhone, setOtCustomerPhone] = useState('');
+  const [otVodafoneWallet, setOtVodafoneWallet] = useState('');
+  const [otSenderHandle, setOtSenderHandle] = useState('');
+  const [otPaymentMethod, setOtPaymentMethod] = useState<'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'>('INSTAPAY');
+  const [otAmount, setOtAmount] = useState('');
+  const [otDueInDays, setOtDueInDays] = useState('7');
+  const [otDesc, setOtDesc] = useState('');
+  const [otReturnUrl, setOtReturnUrl] = useState('');
 
   // Form states for Edit Subscriber
   const [editSubName, setEditSubName] = useState('');
@@ -188,6 +203,12 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       setSubPaymentMethod(defaultPaymentMethod);
     }
   }, [showNewSubModal, defaultPaymentMethod]);
+
+  useEffect(() => {
+    if (showOneTimeInvModal) {
+      setOtPaymentMethod(defaultPaymentMethod);
+    }
+  }, [showOneTimeInvModal, defaultPaymentMethod]);
 
   useEffect(() => {
     if (!selectedSubscriber?.id) {
@@ -476,6 +497,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         firstBillingDate: !subGenerateFirstNow && subFirstBillingDate ? subFirstBillingDate : undefined,
         description: subDesc.trim() || undefined,
         generateFirstInvoiceNow: subGenerateFirstNow,
+        upfrontCycles: subGenerateFirstNow ? Math.min(36, Math.max(1, parseInt(subUpfrontCycles, 10) || 1)) : 1,
+        returnUrl: subReturnUrl.trim() || undefined,
       });
 
       if (res.ok) {
@@ -498,6 +521,8 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
         setSubReminderDays('2');
         setSubFirstBillingDate('');
         setSubDesc('');
+        setSubUpfrontCycles('1');
+        setSubReturnUrl('');
         await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
         if (res.firstInvoice?.invoice) {
           setSelectedInvoice({
@@ -508,6 +533,55 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       }
     } catch (err: any) {
       if (showToast) showToast('error', err.response?.data?.error || 'Failed to create subscription');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Create One-Time Immediate Invoice
+  const handleCreateOneTimeInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otCustomerName.trim() || !otCustomerEmail.trim()) return;
+    setActionLoading(true);
+    try {
+      const res = await customerSubscriptionsApi.createOneTimeInvoice({
+        customerName: otCustomerName.trim(),
+        customerEmail: otCustomerEmail.trim(),
+        customerPhone: otCustomerPhone.trim() || undefined,
+        vodafoneCashWallet: otPaymentMethod !== 'INSTAPAY' ? otVodafoneWallet.trim() || undefined : undefined,
+        senderHandle: otPaymentMethod !== 'VODAFONE_CASH' ? otSenderHandle.trim() || undefined : undefined,
+        paymentMethod: otPaymentMethod,
+        amountEgp: parseFloat(otAmount),
+        dueInDays: Math.min(90, Math.max(1, parseInt(otDueInDays, 10) || 7)),
+        description: otDesc.trim() || undefined,
+        returnUrl: otReturnUrl.trim() || undefined,
+      });
+      if (res?.ok) {
+        if (showToast) {
+          showToast(
+            'success',
+            isRtl
+              ? `تم إصدار الفاتورة الفورية ${res.invoice?.invoiceNumber}`
+              : `One-time invoice ${res.invoice?.invoiceNumber} created`
+          );
+        }
+        setShowOneTimeInvModal(false);
+        setOtCustomerName('');
+        setOtCustomerEmail('');
+        setOtCustomerPhone('');
+        setOtVodafoneWallet('');
+        setOtSenderHandle('');
+        setOtAmount('');
+        setOtDueInDays('7');
+        setOtDesc('');
+        setOtReturnUrl('');
+        await Promise.all([loadBaseData(), loadSubscriptions(), loadInvoices()]);
+        if (res.invoice) {
+          setSelectedInvoice({ ...res.invoice, transaction: res.transaction });
+        }
+      }
+    } catch (err: any) {
+      if (showToast) showToast('error', err.response?.data?.error || (isRtl ? 'تعذّر إصدار الفاتورة' : 'Failed to create one-time invoice'));
     } finally {
       setActionLoading(false);
     }
@@ -1232,6 +1306,49 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
           >
             <Play size={14} />
             <span>{isRtl ? 'تشغيل المجدول الآن' : 'Run Scheduler Cycle'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { window.location.hash = '#docs/endpoint-subscriptions'; }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              backgroundColor: bgCard,
+              border: `1px solid ${borderCard}`,
+              color: isDark ? '#7dd3fc' : '#0284c7',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+            title={isRtl ? 'عرض توثيق ربط الاشتراكات عبر API' : 'Open Subscriptions API docs'}
+          >
+            <ExternalLink size={14} />
+            <span>{isRtl ? 'توثيق API' : 'API Docs'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowOneTimeInvModal(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              backgroundColor: isDark ? 'rgba(56, 189, 248, 0.14)' : '#f0f9ff',
+              border: isDark ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid #bae6fd',
+              color: isDark ? '#7dd3fc' : '#0369a1',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <Receipt size={14} />
+            <span>{isRtl ? 'فاتورة فورية' : 'One-Time Invoice'}</span>
           </button>
 
           <button
@@ -2085,6 +2202,27 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
               </button>
 
               <button
+                type="button"
+                onClick={() => setShowOneTimeInvModal(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  backgroundColor: BRAND.green,
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={14} />
+                <span>{isRtl ? 'فاتورة فورية' : 'One-Time Invoice'}</span>
+              </button>
+
+              <button
                 onClick={handleRunScheduler}
                 disabled={actionLoading}
                 style={{
@@ -2438,6 +2576,15 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   {plan._count?.subscriptions || 0} {isRtl ? 'مشترك نشط' : 'subscribers'}
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(plan.id, `plan-id-${plan.id}`)}
+                    style={{ padding: '5px 8px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: copiedId === `plan-id-${plan.id}` ? BRAND.green : (isDark ? '#7dd3fc' : '#0284c7'), fontSize: '11px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    title={isRtl ? 'نسخ معرّف الخطة للربط عبر API' : 'Copy Plan ID for API integration'}
+                  >
+                    {copiedId === `plan-id-${plan.id}` ? <Check size={11} /> : <Copy size={11} />}
+                    <span>{copiedId === `plan-id-${plan.id}` ? (isRtl ? 'تم!' : 'Copied') : 'ID'}</span>
+                  </button>
                   <button
                     onClick={() => {
                       setEditingPlan(plan);
@@ -3397,6 +3544,54 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                 </label>
               </div>
 
+              {subGenerateFirstNow && (() => {
+                const selectedPlanObj = plans.find((p) => p.id === subPlanId);
+                const unitAmount = selectedPlanObj ? Number(selectedPlanObj.amountEgp) : (parseFloat(subCustomAmount) || 0);
+                const cyclesNum = Math.min(36, Math.max(1, parseInt(subUpfrontCycles, 10) || 1));
+                const totalUpfront = Math.round(unitAmount * cyclesNum * 100) / 100;
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', padding: '12px 14px', borderRadius: '12px', backgroundColor: bgSubCard, border: `1px solid ${borderSubtle}` }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: textSecondary, marginBottom: '5px' }}>
+                        {isRtl ? 'عدد الدورات المطلوب تحصيلها دفعة واحدة' : 'Collect Cycles at Once (Upfront)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={36}
+                        value={subUpfrontCycles}
+                        onChange={(e) => setSubUpfrontCycles(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgCard, color: textPrimary, fontSize: '13px', outline: 'none' }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <span style={{ fontSize: '11px', color: textSecondary }}>{isRtl ? 'إجمالي أول فاتورة:' : 'Immediate invoice total:'}</span>
+                      <strong style={{ fontSize: '15px', color: BRAND.green, fontFamily: 'monospace' }}>
+                        {unitAmount > 0
+                          ? (cyclesNum > 1
+                              ? `${cyclesNum} × ${formatEgp(unitAmount)} = ${formatEgp(totalUpfront)}`
+                              : formatEgp(totalUpfront))
+                          : '—'}
+                      </strong>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>
+                  {isRtl ? 'رابط العودة بعد الدفع (اختياري)' : 'Return URL after payment (optional)'}
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  placeholder="https://your-store.example/billing/success"
+                  value={subReturnUrl}
+                  onChange={(e) => setSubReturnUrl(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '12.5px', fontFamily: 'monospace', outline: 'none' }}
+                />
+              </div>
+
               <div style={{ paddingTop: '16px', borderTop: `1px solid ${borderCard}`, display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                 <button
                   type="button"
@@ -3411,6 +3606,115 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                   style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : (!hasInstaPay && !hasVodafoneWallet) ? 'not-allowed' : 'pointer', opacity: (!hasInstaPay && !hasVodafoneWallet) ? 0.5 : 1 }}
                 >
                   {actionLoading ? (isRtl ? 'جاري الحفظ...' : 'Saving...') : (isRtl ? 'إنشاء الاشتراك' : 'Create Subscription')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 4: New Plan Form ─── */}
+      {showOneTimeInvModal && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 10000, backgroundColor: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ backgroundColor: bgCard, border: `1px solid ${borderCard}`, borderRadius: '20px', width: '100%', maxWidth: '540px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '18px 24px', borderBottom: `1px solid ${borderCard}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Receipt size={18} style={{ color: isDark ? '#38bdf8' : '#0284c7' }} />
+                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: textPrimary }}>
+                  {isRtl ? 'فاتورة فورية لمرة واحدة' : 'New One-Time Immediate Invoice'}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setShowOneTimeInvModal(false)} style={{ background: 'none', border: 'none', color: textSecondary, cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateOneTimeInvoice} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '75vh', overflowY: 'auto' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'اسم العميل *' : 'Customer Name *'}</label>
+                  <input type="text" required placeholder="e.g. Ahmed Ali" value={otCustomerName} onChange={(e) => setOtCustomerName(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'البريد الإلكتروني *' : 'Customer Email *'}</label>
+                  <input type="email" required placeholder="customer@example.com" value={otCustomerEmail} onChange={(e) => setOtCustomerEmail(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '8px' }}>{isRtl ? 'طريقة الدفع المتاحة للعميل' : 'Payment Method'}</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
+                  {([
+                    { id: 'CUSTOMER_CHOICE', label: isRtl ? 'العميل يختار' : 'Both (Choice)', disabled: !(hasInstaPay && hasVodafoneWallet) },
+                    { id: 'INSTAPAY', label: isRtl ? 'إنستاباي' : 'InstaPay', disabled: !hasInstaPay },
+                    { id: 'VODAFONE_CASH', label: isRtl ? 'فودافون كاش' : 'Vodafone Cash', disabled: !hasVodafoneWallet },
+                  ] as const).map((opt) => {
+                    const active = otPaymentMethod === opt.id;
+                    return (
+                      <button key={opt.id} type="button" disabled={opt.disabled} onClick={() => setOtPaymentMethod(opt.id)}
+                        style={{ padding: '8px 10px', borderRadius: '9px', border: active ? '1.5px solid #2563eb' : `1px solid ${borderCard}`, backgroundColor: active ? (isDark ? 'rgba(37, 99, 235, 0.16)' : '#eff6ff') : bgSubCard, color: opt.disabled ? textSecondary : textPrimary, opacity: opt.disabled ? 0.5 : 1, cursor: opt.disabled ? 'not-allowed' : 'pointer', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                        {opt.id === 'CUSTOMER_CHOICE' ? (<><PaymentMethodLogo method="INSTAPAY" size={14} /><PaymentMethodLogo method="VODAFONE_CASH" size={14} /></>) : <PaymentMethodLogo method={opt.id} size={14} />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الهاتف (واتساب)' : 'Phone (WhatsApp)'}</label>
+                  <input type="text" dir="ltr" placeholder="010XXXXXXXX" value={otCustomerPhone} onChange={(e) => setOtCustomerPhone(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                {otPaymentMethod !== 'VODAFONE_CASH' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'عنوان إنستاباي (اختياري)' : 'InstaPay Handle (optional)'}</label>
+                    <input type="text" dir="ltr" placeholder="customer@instapay" value={otSenderHandle} onChange={(e) => setOtSenderHandle(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
+                  </div>
+                )}
+                {otPaymentMethod !== 'INSTAPAY' && (
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '6px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700, color: textSecondary }}>{isRtl ? 'محفظة فودافون كاش (اختياري)' : 'Vodafone Cash Wallet (optional)'}</label>
+                      {otCustomerPhone.trim() && otCustomerPhone.trim() !== otVodafoneWallet.trim() && (
+                        <button type="button" onClick={() => setOtVodafoneWallet(otCustomerPhone.trim())}
+                          style={{ padding: '2px 7px', borderRadius: '6px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: isDark ? '#38bdf8' : '#0284c7', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          {isRtl ? 'نفس رقم واتساب' : 'Same as WhatsApp'}
+                        </button>
+                      )}
+                    </div>
+                    <input type="tel" dir="ltr" placeholder="010XXXXXXXX" value={otVodafoneWallet} onChange={(e) => setOtVodafoneWallet(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', fontFamily: 'monospace', outline: 'none' }} />
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'المبلغ (ج.م) *' : 'Amount (EGP) *'}</label>
+                  <input type="number" step="0.01" min="0.01" required placeholder="e.g. 500" value={otAmount} onChange={(e) => setOtAmount(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'مهلة السداد (أيام)' : 'Due in Days'}</label>
+                  <input type="number" min={1} max={90} value={otDueInDays} onChange={(e) => setOtDueInDays(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'الوصف / الملاحظة' : 'Description / Note'}</label>
+                <input type="text" maxLength={300} placeholder={isRtl ? 'مثال: فاتورة استشارة أو دفعة مقدمة' : 'e.g. Setup fee or one-time payment'} value={otDesc} onChange={(e) => setOtDesc(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '13px', outline: 'none' }} />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: textSecondary, marginBottom: '6px' }}>{isRtl ? 'رابط العودة بعد الدفع (اختياري)' : 'Return URL after payment (optional)'}</label>
+                <input type="url" dir="ltr" placeholder="https://your-store.example/invoice/paid" value={otReturnUrl} onChange={(e) => setOtReturnUrl(e.target.value)} style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: `1px solid ${borderCard}`, backgroundColor: bgSubCard, color: textPrimary, fontSize: '12.5px', fontFamily: 'monospace', outline: 'none' }} />
+              </div>
+
+              <div style={{ paddingTop: '14px', borderTop: `1px solid ${borderCard}`, display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" onClick={() => setShowOneTimeInvModal(false)} style={{ padding: '9px 16px', borderRadius: '10px', border: `1px solid ${borderCard}`, backgroundColor: 'transparent', color: textSecondary, fontSize: '13px', cursor: 'pointer' }}>
+                  {isRtl ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button type="submit" disabled={actionLoading || (!hasInstaPay && !hasVodafoneWallet)} style={{ padding: '9px 20px', borderRadius: '10px', backgroundColor: BRAND.green, border: 'none', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: actionLoading ? 'wait' : (!hasInstaPay && !hasVodafoneWallet) ? 'not-allowed' : 'pointer', opacity: (!hasInstaPay && !hasVodafoneWallet) ? 0.5 : 1 }}>
+                  {actionLoading ? (isRtl ? 'جاري الإصدار...' : 'Creating...') : (isRtl ? 'إصدار الفاتورة الفورية' : 'Create One-Time Invoice')}
                 </button>
               </div>
             </form>

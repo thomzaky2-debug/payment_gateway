@@ -10,9 +10,30 @@ import {
   renderReminderEmail,
   renderPlatformRenewalEmail,
 } from '../views/subscriptionEmail.js'
-import { enqueueSubscriptionWebhookOutbox } from './settlementService.js'
+import { enqueueSubscriptionWebhookOutbox, extractPublicMetadata } from './settlementService.js'
+export { extractPublicMetadata }
 import { emitMerchantNotification } from './notificationService.js'
 import { resolveCheckoutUrl } from '../lib/platformPayment.js'
+
+export function validateSubscriptionReturnUrl(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'string') {
+    throw new Error('returnUrl must be an HTTP(S) URL or a local absolute path.')
+  }
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  let valid = false
+  try {
+    const url = new URL(trimmed)
+    valid = ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+  } catch {
+    valid = trimmed.startsWith('/') && !trimmed.startsWith('//')
+  }
+  if (!valid || /[\\\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error('returnUrl must be an HTTP(S) URL or a local absolute path.')
+  }
+  return trimmed
+}
 
 export function calculateNextBillingDate(fromDate: Date, interval = 'MONTHLY', intervalDays = 30): Date {
   const next = new Date(fromDate.getTime())
@@ -107,6 +128,10 @@ export async function createCustomerSubscription(
     description?: string
     firstBillingDate?: Date | string
     generateFirstInvoiceNow?: boolean
+    chargeNow?: boolean
+    upfrontCycles?: number
+    returnUrl?: string | null
+    idempotencyKey?: string
     metadata?: any
   }
 ) {
@@ -120,6 +145,57 @@ export async function createCustomerSubscription(
   if (!cleanName) {
     throw new Error('Customer name is required')
   }
+
+  // Optional idempotency check for API retries
+  const rawIdemKey = data.idempotencyKey !== undefined && data.idempotencyKey !== null
+    ? String(data.idempotencyKey).trim()
+    : ''
+  if (rawIdemKey) {
+    if (!/^[A-Za-z0-9._:-]{8,128}$/.test(rawIdemKey)) {
+      throw new Error('Idempotency-Key must contain 8-128 letters, numbers, dots, colons, underscores or hyphens.')
+    }
+    if (typeof (db.customerSubscription as any).findFirst === 'function') {
+      const existing = await db.customerSubscription.findFirst({
+        where: {
+          clientId,
+          metadata: {
+            path: ['idempotencyKey'],
+            equals: rawIdemKey,
+          },
+        },
+        include: {
+          plan: true,
+          invoices: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            include: { transaction: true },
+          },
+        },
+      })
+      if (existing) {
+        const latestInv = (existing as any).invoices?.[0] || null
+        const liveCheckoutUrl = latestInv?.sessionId
+          ? resolveCheckoutUrl(latestInv.sessionId)
+          : (latestInv?.checkoutUrl || null)
+        return {
+          subscription: existing,
+          firstInvoice: latestInv
+            ? {
+                invoice: latestInv,
+                transaction: latestInv.transaction || null,
+                checkoutUrl: liveCheckoutUrl,
+              }
+            : null,
+          idempotentReplay: true,
+        }
+      }
+    }
+  }
+
+  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl)
+  const rawUpfront = data.upfrontCycles !== undefined ? Number(data.upfrontCycles) : 1
+  const upfrontCycles = Number.isFinite(rawUpfront) ? Math.min(36, Math.max(1, Math.trunc(rawUpfront))) : 1
+  const shouldGenerateFirst = Boolean(data.generateFirstInvoiceNow ?? data.chargeNow ?? false)
 
   const hasInstaPay = hasMerchantInstaPay(client)
   const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
@@ -185,8 +261,17 @@ export async function createCustomerSubscription(
   const reminderDaysBefore = Number.isFinite(rawReminder) ? Math.min(30, Math.max(0, Math.trunc(rawReminder))) : 2
   const now = new Date()
   const startDate = data.firstBillingDate ? new Date(data.firstBillingDate) : now
-  const nextBillingAt = data.generateFirstInvoiceNow ? now : startDate
+  const nextBillingAt = shouldGenerateFirst ? now : startDate
   const periodEnd = calculateNextBillingDate(startDate, finalBillingInterval, finalIntervalDays)
+
+  const subMetadata: Record<string, unknown> = {
+    ...(data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata) ? data.metadata : {}),
+    paymentMethod: resolvedMethod,
+    vodafoneCashWallet: normalizedVfWallet,
+    ...(validReturnUrl ? { returnUrl: validReturnUrl } : {}),
+    ...(rawIdemKey ? { idempotencyKey: rawIdemKey } : {}),
+    ...(upfrontCycles > 1 ? { upfrontCycles } : {}),
+  }
 
   const subscription = await db.customerSubscription.create({
     data: {
@@ -207,27 +292,41 @@ export async function createCustomerSubscription(
       currentPeriodEnd: periodEnd,
       nextBillingAt,
       description: data.description ? String(data.description).trim() : null,
-      metadata: {
-        ...(data.metadata && typeof data.metadata === 'object' ? data.metadata : {}),
-        paymentMethod: resolvedMethod,
-        vodafoneCashWallet: normalizedVfWallet,
-      },
+      metadata: subMetadata as any,
     },
     include: { plan: true },
   })
 
+  await enqueueSubscriptionWebhookOutbox(db, client, 'subscription.created', {
+    subscriptionId: subscription.id,
+    planId: subscription.planId,
+    customerName: subscription.customerName,
+    customerEmail: subscription.customerEmail,
+    amountEgp: subscription.amountEgp,
+    currency: subscription.currency,
+    billingInterval: subscription.billingInterval,
+    intervalDays: subscription.intervalDays,
+    paymentMethod: resolvedMethod,
+    status: subscription.status,
+    metadata: extractPublicMetadata(subscription.metadata),
+  }).catch((err) => console.warn(`[subscription] Failed enqueueing subscription.created for ${subscription.id}:`, err))
+
   // If immediate invoice generation is requested, create it now
   let firstInvoice = null
-  if (data.generateFirstInvoiceNow) {
-    firstInvoice = await generateInvoiceForSubscription(subscription.id, now)
+  if (shouldGenerateFirst) {
+    firstInvoice = await generateInvoiceForSubscription(subscription.id, now, {
+      cycles: upfrontCycles,
+      returnUrl: validReturnUrl,
+    })
   }
 
-  return { subscription, firstInvoice }
+  return { subscription, firstInvoice, idempotentReplay: false }
 }
 
 export async function generateInvoiceForSubscription(
   subscriptionId: string,
-  now = new Date()
+  now = new Date(),
+  options?: { cycles?: number; returnUrl?: string | null }
 ) {
   return db.$transaction(async (tx) => {
     const sub = await tx.customerSubscription.findUniqueOrThrow({
@@ -241,9 +340,14 @@ export async function generateInvoiceForSubscription(
 
     const client = sub.client
     const invoiceNumber = generateInvoiceNumber()
-    const amountEgp = sub.amountEgp
-    const amountCents = sub.amountCents || toEgpCents(amountEgp)
+    const rawCycles = options?.cycles !== undefined ? Number(options.cycles) : 1
+    const cycles = Number.isFinite(rawCycles) ? Math.min(36, Math.max(1, Math.trunc(rawCycles))) : 1
+    const amountEgp = Math.round(sub.amountEgp * cycles * 100) / 100
+    const amountCents = toEgpCents(amountEgp)
     const dueDate = new Date(now.getTime() + Math.max(1, sub.intervalDays) * 24 * 60 * 60 * 1000)
+    const effectiveReturnUrl = validateSubscriptionReturnUrl(
+      options?.returnUrl !== undefined ? options.returnUrl : ((sub.metadata as any)?.returnUrl ?? null)
+    )
 
     // Build InstaPay deep link for this merchant
     const safeHandleLocal = encodeURIComponent((client.instapayHandle || 'merchant').replace(/@instapay$/i, ''))
@@ -320,6 +424,7 @@ export async function generateInvoiceForSubscription(
       }
     }
 
+    const cycleSuffix = cycles > 1 ? ` (${cycles} cycles upfront)` : ''
     const transaction = await tx.transaction.create({
       data: {
         clientId: client.id,
@@ -329,13 +434,19 @@ export async function generateInvoiceForSubscription(
         currency: 'EGP',
         status: 'PENDING',
         purpose: 'CHECKOUT',
-        note: `Invoice ${invoiceNumber} - ${sub.description || sub.plan?.name || 'Recurring Subscription'}`,
+        note: `Invoice ${invoiceNumber} - ${sub.description || sub.plan?.name || 'Recurring Subscription'}${cycleSuffix}`,
+        returnUrl: effectiveReturnUrl,
         deepLinkToken: crypto.randomBytes(16).toString('hex'),
         expiresAt: dueDate,
       },
     })
 
     const checkoutUrl = resolveCheckoutUrl(transaction.sessionId)
+    const newPeriodStart = sub.nextBillingAt
+    let newPeriodEnd = new Date(newPeriodStart.getTime())
+    for (let i = 0; i < cycles; i++) {
+      newPeriodEnd = calculateNextBillingDate(newPeriodEnd, sub.billingInterval, sub.intervalDays)
+    }
 
     // 2. Create CustomerInvoice
     const invoice = await tx.customerInvoice.create({
@@ -352,17 +463,16 @@ export async function generateInvoiceForSubscription(
         amountCents,
         currency: 'EGP',
         status: 'PENDING',
-        billingPeriodStart: sub.nextBillingAt,
-        billingPeriodEnd: calculateNextBillingDate(sub.nextBillingAt, sub.billingInterval, sub.intervalDays),
+        billingPeriodStart: newPeriodStart,
+        billingPeriodEnd: newPeriodEnd,
         dueDate,
         sessionId: transaction.sessionId,
         checkoutUrl,
+        ...(cycles > 1 ? { metadata: { cycles } as any } : {}),
       },
     })
 
     // 3. Advance subscription schedule
-    const newPeriodStart = sub.nextBillingAt
-    const newPeriodEnd = calculateNextBillingDate(newPeriodStart, sub.billingInterval, sub.intervalDays)
     const nextBillingAt = newPeriodEnd
 
     await tx.customerSubscription.update({
@@ -384,9 +494,15 @@ export async function generateInvoiceForSubscription(
       customerEmail: invoice.customerEmail,
       amountEgp: invoice.amountEgp,
       currency: invoice.currency,
+      paymentMethod: txData.paymentMethod,
+      allowPaymentChoice: txData.allowPaymentChoice,
+      cycles,
+      billingPeriodStart: newPeriodStart.toISOString(),
+      billingPeriodEnd: newPeriodEnd.toISOString(),
       dueDate: invoice.dueDate.toISOString(),
       checkoutUrl: invoice.checkoutUrl,
       sessionId: transaction.sessionId,
+      metadata: extractPublicMetadata(sub.metadata),
     })
 
     // 5. Send customer invoice email asynchronously
@@ -397,7 +513,7 @@ export async function generateInvoiceForSubscription(
       amountEgp: invoice.amountEgp,
       dueDate: invoice.dueDate,
       checkoutUrl,
-      note: sub.description || sub.plan?.name || undefined,
+      note: `${sub.description || sub.plan?.name || ''}${cycleSuffix}`.trim() || undefined,
     })
 
     sendApplicationEmail({
@@ -409,6 +525,232 @@ export async function generateInvoiceForSubscription(
 
     return { invoice, transaction, checkoutUrl }
   })
+}
+
+export async function createOneTimeInvoice(
+  clientId: string,
+  data: {
+    customerName: string
+    customerEmail: string
+    customerPhone?: string
+    vodafoneCashWallet?: string
+    senderHandle?: string
+    paymentMethod?: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
+    amountEgp: number
+    dueInDays?: number
+    description?: string
+    returnUrl?: string | null
+    metadata?: any
+  },
+  now = new Date()
+) {
+  const client = await db.client.findUniqueOrThrow({ where: { id: clientId } })
+  const cleanEmail = String(data.customerEmail || '').toLowerCase().trim()
+  const cleanName = String(data.customerName || '').trim()
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Valid customer email address is required')
+  }
+  if (!cleanName) {
+    throw new Error('Customer name is required')
+  }
+
+  const amountEgp = Math.round(Number(data.amountEgp) * 100) / 100
+  if (!Number.isFinite(amountEgp) || amountEgp <= 0) {
+    throw new Error('Valid invoice amount is required')
+  }
+  const amountCents = toEgpCents(amountEgp)
+  const rawDueDays = data.dueInDays !== undefined ? Number(data.dueInDays) : 7
+  const dueInDays = Number.isFinite(rawDueDays) ? Math.min(90, Math.max(1, Math.trunc(rawDueDays))) : 7
+  const dueDate = new Date(now.getTime() + dueInDays * 24 * 60 * 60 * 1000)
+  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl)
+
+  const hasInstaPay = hasMerchantInstaPay(client)
+  const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
+  if (!hasInstaPay && !hasVodafone) {
+    throw new Error('Configure InstaPay or Vodafone Cash in Settings before creating invoices.')
+  }
+
+  const requestedMethod = String(data.paymentMethod || '').trim().toUpperCase()
+  let resolvedMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH'
+  if (requestedMethod === 'VODAFONE_CASH') {
+    if (!hasVodafone) {
+      throw new Error('Configure your Vodafone Cash wallet in Settings before creating Vodafone Cash invoices.')
+    }
+    resolvedMethod = 'VODAFONE_CASH'
+  } else if (requestedMethod === 'INSTAPAY') {
+    if (!hasInstaPay) {
+      throw new Error('Configure your InstaPay payment link in Settings before creating InstaPay invoices.')
+    }
+    resolvedMethod = 'INSTAPAY'
+  } else if (requestedMethod === 'CUSTOMER_CHOICE') {
+    if (!hasInstaPay || !hasVodafone) {
+      throw new Error('Configure both InstaPay and Vodafone Cash in Settings to enable customer payment choice.')
+    }
+    resolvedMethod = 'CUSTOMER_CHOICE'
+  } else {
+    resolvedMethod = hasInstaPay && hasVodafone ? 'CUSTOMER_CHOICE' : hasInstaPay ? 'INSTAPAY' : 'VODAFONE_CASH'
+  }
+
+  const rawVfWallet = data.vodafoneCashWallet !== undefined && data.vodafoneCashWallet !== null
+    ? String(data.vodafoneCashWallet).trim()
+    : ''
+  let normalizedVfWallet: string | null = null
+  if (rawVfWallet) {
+    normalizedVfWallet = normalizeEgyptMobile(rawVfWallet)
+    if (!normalizedVfWallet) {
+      throw new Error('Enter a valid Egyptian mobile number for the customer Vodafone Cash wallet.')
+    }
+  }
+
+  const safeHandleLocal = encodeURIComponent((client.instapayHandle || 'merchant').replace(/@instapay$/i, ''))
+  let deepLinkUrl = `https://ipn.eg/S/${safeHandleLocal}/instapay`
+  if (client.instapayPaymentUrl) {
+    const parsed = parseInstaPayPaymentLink(client.instapayPaymentUrl)
+    if (parsed) {
+      deepLinkUrl = parsed.paymentUrl
+    }
+  }
+
+  const cleanSenderHandle = data.senderHandle ? String(data.senderHandle).trim() : null
+  let txData: {
+    paymentMethod: 'INSTAPAY' | 'VODAFONE_CASH'
+    paymentMethodSelectedAt?: Date | null
+    allowPaymentChoice: boolean
+    senderHandle: string
+    recipientHandle: string
+    deepLinkUrl: string
+  }
+
+  if (resolvedMethod === 'VODAFONE_CASH' && hasVodafone) {
+    const vfLink = parseVodafoneCashPaymentLink(client.vodafoneCashPaymentUrl) ?? ''
+    if (normalizedVfWallet) {
+      txData = {
+        paymentMethod: 'VODAFONE_CASH',
+        paymentMethodSelectedAt: now,
+        allowPaymentChoice: false,
+        senderHandle: normalizedVfWallet,
+        recipientHandle: client.vodafoneCashNumber!,
+        deepLinkUrl: vfLink,
+      }
+    } else {
+      txData = {
+        paymentMethod: 'VODAFONE_CASH',
+        paymentMethodSelectedAt: null,
+        allowPaymentChoice: false,
+        senderHandle: 'pending@vodafone',
+        recipientHandle: client.vodafoneCashNumber!,
+        deepLinkUrl: vfLink,
+      }
+    }
+  } else if (resolvedMethod === 'CUSTOMER_CHOICE' && hasInstaPay && hasVodafone) {
+    txData = {
+      paymentMethod: 'INSTAPAY',
+      allowPaymentChoice: true,
+      senderHandle: cleanSenderHandle || 'pending@instapay',
+      recipientHandle: client.instapayHandle || 'merchant@instapay',
+      deepLinkUrl,
+    }
+  } else {
+    txData = {
+      paymentMethod: 'INSTAPAY',
+      allowPaymentChoice: false,
+      senderHandle: cleanSenderHandle || 'pending@instapay',
+      recipientHandle: client.instapayHandle || 'merchant@instapay',
+      deepLinkUrl,
+    }
+  }
+
+  const invoiceNumber = generateInvoiceNumber()
+  const description = data.description ? String(data.description).trim() : null
+  const invMetadata: Record<string, unknown> = {
+    ...(data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata) ? data.metadata : {}),
+    oneTime: true,
+    paymentMethod: resolvedMethod,
+    ...(normalizedVfWallet ? { vodafoneCashWallet: normalizedVfWallet } : {}),
+    ...(validReturnUrl ? { returnUrl: validReturnUrl } : {}),
+  }
+
+  return db.$transaction(async (tx) => {
+    const transaction = await tx.transaction.create({
+      data: {
+        clientId: client.id,
+        ...txData,
+        amountEgp,
+        amountCents,
+        currency: 'EGP',
+        status: 'PENDING',
+        purpose: 'CHECKOUT',
+        note: `Invoice ${invoiceNumber}${description ? ` - ${description}` : ' - One-Time Invoice'}`,
+        returnUrl: effectiveReturnUrlForCreate(validReturnUrl),
+        deepLinkToken: crypto.randomBytes(16).toString('hex'),
+        expiresAt: dueDate,
+      },
+    })
+
+    const checkoutUrl = resolveCheckoutUrl(transaction.sessionId)
+    const invoice = await tx.customerInvoice.create({
+      data: {
+        invoiceNumber,
+        clientId: client.id,
+        subscriptionId: null,
+        transactionId: transaction.id,
+        customerName: cleanName,
+        customerEmail: cleanEmail,
+        customerPhone: data.customerPhone ? String(data.customerPhone).trim() : null,
+        senderHandle: cleanSenderHandle,
+        amountEgp,
+        amountCents,
+        currency: 'EGP',
+        status: 'PENDING',
+        billingPeriodStart: now,
+        billingPeriodEnd: dueDate,
+        dueDate,
+        sessionId: transaction.sessionId,
+        checkoutUrl,
+        metadata: invMetadata as any,
+      },
+    })
+
+    await enqueueSubscriptionWebhookOutbox(tx, client, 'subscription.invoice_created', {
+      subscriptionId: null,
+      oneTime: true,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      customerName: invoice.customerName,
+      customerEmail: invoice.customerEmail,
+      amountEgp: invoice.amountEgp,
+      currency: invoice.currency,
+      paymentMethod: txData.paymentMethod,
+      allowPaymentChoice: txData.allowPaymentChoice,
+      dueDate: invoice.dueDate.toISOString(),
+      checkoutUrl,
+      sessionId: transaction.sessionId,
+      metadata: extractPublicMetadata(invMetadata),
+    })
+
+    const emailContent = renderInvoiceEmail({
+      businessName: client.businessName,
+      customerName: cleanName,
+      invoiceNumber,
+      amountEgp,
+      dueDate,
+      checkoutUrl,
+      note: description || undefined,
+    })
+
+    sendApplicationEmail({
+      to: cleanEmail,
+      subject: emailContent.subject,
+      html: emailContent.html,
+      text: emailContent.text,
+    }).catch((err) => console.warn(`[subscription] Email send failure for one-time invoice ${invoice.id}:`, err))
+
+    return { invoice, transaction, checkoutUrl }
+  })
+}
+
+function effectiveReturnUrlForCreate(url: string | null): string | null {
+  return url
 }
 
 export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
@@ -443,6 +785,7 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
     data: { reminderSentAt: now },
   })
 
+  const liveCheckoutUrl = invoice.sessionId ? resolveCheckoutUrl(invoice.sessionId) : (invoice.checkoutUrl || '')
   await enqueueSubscriptionWebhookOutbox(db, client, 'subscription.invoice_reminder', {
     invoiceId: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
@@ -450,7 +793,9 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
     customerEmail: invoice.customerEmail,
     amountEgp: invoice.amountEgp,
     dueDate: invoice.dueDate.toISOString(),
+    checkoutUrl: liveCheckoutUrl,
     reminderSentAt: now.toISOString(),
+    metadata: extractPublicMetadata((invoice.subscription as any)?.metadata ?? invoice.metadata),
   })
 
   return true
@@ -518,7 +863,7 @@ export async function processOverdueInvoices(now = new Date(), clientId?: string
       status: 'PENDING',
       dueDate: { lt: now },
     },
-    include: { client: true },
+    include: { client: true, subscription: true },
     take: 100,
   })
 
@@ -544,7 +889,9 @@ export async function processOverdueInvoices(now = new Date(), clientId?: string
           customerEmail: inv.customerEmail,
           amountEgp: inv.amountEgp,
           dueDate: inv.dueDate.toISOString(),
+          checkoutUrl: inv.sessionId ? resolveCheckoutUrl(inv.sessionId) : (inv.checkoutUrl || ''),
           overdueAt: now.toISOString(),
+          metadata: extractPublicMetadata((inv as any).subscription?.metadata ?? (inv as any).metadata),
         })
         return true
       })

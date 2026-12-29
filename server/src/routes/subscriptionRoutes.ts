@@ -5,6 +5,7 @@ import { sendInternalError } from '../lib/safeError.js'
 import {
   createCustomerSubscriptionPlan,
   createCustomerSubscription,
+  createOneTimeInvoice,
   generateInvoiceForSubscription,
   sendInvoiceReminder,
   getSubscriptionStats,
@@ -505,7 +506,10 @@ subscriptionRouter.post('/:id/invoice', async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, error: `Cannot generate invoice for ${existing.status} subscription` })
     }
 
-    const result = await generateInvoiceForSubscription(existing.id, new Date())
+    const result = await generateInvoiceForSubscription(existing.id, new Date(), {
+      cycles: req.body?.cycles,
+      returnUrl: req.body?.returnUrl,
+    })
     return res.status(201).json({ ok: true, ...result })
   } catch (err: any) {
     return res.status(400).json({ ok: false, error: err.message || 'Failed to generate invoice' })
@@ -658,6 +662,16 @@ subscriptionRouter.get('/invoices/list', async (req: Request, res: Response) => 
     })
   } catch (err) {
     return sendInternalError(res, err, 'Failed to list customer invoices')
+  }
+})
+
+subscriptionRouter.post('/invoices/one-time', async (req: Request, res: Response) => {
+  try {
+    const client = (req as any).client
+    const result = await createOneTimeInvoice(client.id, req.body || {})
+    return res.status(201).json({ ok: true, ...result })
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err.message || 'Failed to create one-time invoice' })
   }
 })
 

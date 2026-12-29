@@ -114,6 +114,26 @@ export async function enqueueSubscriptionWebhookOutbox(txDb: any, client: any, e
   })
 }
 
+const INTERNAL_SUBSCRIPTION_METADATA_KEYS = new Set([
+  'paymentMethod',
+  'vodafoneCashWallet',
+  'returnUrl',
+  'idempotencyKey',
+  'upfrontCycles',
+  'oneTime',
+])
+
+export function extractPublicMetadata(meta: unknown): Record<string, unknown> {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(meta as Record<string, unknown>)) {
+    if (!INTERNAL_SUBSCRIPTION_METADATA_KEYS.has(k)) {
+      out[k] = v
+    }
+  }
+  return out
+}
+
 async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, client: any, paidAt: Date) {
   const linkedInvoice = await txDb.customerInvoice.findFirst({
     where: {
@@ -124,6 +144,7 @@ async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, clien
       ],
       status: { in: ['PENDING', 'OVERDUE'] },
     },
+    include: { subscription: true },
   })
   if (!linkedInvoice) return
 
@@ -133,11 +154,55 @@ async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, clien
   })
   if (!changed.count) return
 
+  let updatedSub = linkedInvoice.subscription ?? null
   if (linkedInvoice.subscriptionId) {
-    await txDb.customerSubscription.updateMany({
-      where: { id: linkedInvoice.subscriptionId, clientId: transaction.clientId, status: 'PAST_DUE' },
-      data: { status: 'ACTIVE' },
-    })
+    const subUpdateData: Record<string, unknown> = {}
+    const sub = linkedInvoice.subscription
+    const rawSender = typeof transaction.senderHandle === 'string' ? transaction.senderHandle.trim() : ''
+    const isRealSender =
+      rawSender.length > 0 &&
+      rawSender.toLowerCase() !== 'pending@instapay' &&
+      rawSender.toLowerCase() !== 'pending@vodafone'
+
+    // Auto-learn the customer's verified payment account on first confirmed payment
+    if (sub && isRealSender) {
+      if (transaction.paymentMethod === 'INSTAPAY' && !sub.senderHandle) {
+        subUpdateData.senderHandle = rawSender
+      } else if (transaction.paymentMethod === 'VODAFONE_CASH') {
+        const currentMeta =
+          sub.metadata && typeof sub.metadata === 'object' && !Array.isArray(sub.metadata)
+            ? (sub.metadata as Record<string, unknown>)
+            : {}
+        if (!currentMeta.vodafoneCashWallet) {
+          subUpdateData.metadata = {
+            ...currentMeta,
+            vodafoneCashWallet: rawSender,
+          }
+        }
+      }
+    }
+
+    if (Object.keys(subUpdateData).length > 0 && typeof txDb.customerSubscription?.update === 'function') {
+      try {
+        updatedSub = await txDb.customerSubscription.update({
+          where: { id: linkedInvoice.subscriptionId },
+          data: {
+            ...subUpdateData,
+            ...(sub?.status === 'PAST_DUE' ? { status: 'ACTIVE' } : {}),
+          },
+        })
+      } catch {
+        await txDb.customerSubscription.updateMany({
+          where: { id: linkedInvoice.subscriptionId, clientId: transaction.clientId, status: 'PAST_DUE' },
+          data: { status: 'ACTIVE' },
+        })
+      }
+    } else {
+      await txDb.customerSubscription.updateMany({
+        where: { id: linkedInvoice.subscriptionId, clientId: transaction.clientId, status: 'PAST_DUE' },
+        data: { status: 'ACTIVE' },
+      })
+    }
   }
   await enqueueSubscriptionWebhookOutbox(txDb, client, 'subscription.invoice_paid', {
     invoiceId: linkedInvoice.id,
@@ -149,6 +214,12 @@ async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, clien
     paidAt: paidAt.toISOString(),
     transactionId: transaction.id,
     sessionId: transaction.sessionId,
+    paymentMethod: transaction.paymentMethod,
+    billingPeriodStart: linkedInvoice.billingPeriodStart?.toISOString?.() ?? null,
+    billingPeriodEnd: linkedInvoice.billingPeriodEnd?.toISOString?.() ?? null,
+    nextBillingAt: updatedSub?.nextBillingAt?.toISOString?.() ?? null,
+    manual: false,
+    metadata: extractPublicMetadata(updatedSub?.metadata ?? linkedInvoice.metadata),
   })
 }
 
