@@ -41,7 +41,7 @@ import {
   FilePlus2,
   Ban,
 } from 'lucide-react';
-import { customerSubscriptionsApi, authApi } from '../services/api';
+import { customerSubscriptionsApi, authApi, settingsApi } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { BRAND } from '../theme/brand';
 import { useTheme } from '../context/ThemeContext';
@@ -158,7 +158,7 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
     if (showToast) showToast('success', isRtl ? 'تم النسخ إلى الحافظة' : 'Copied to clipboard');
   };
 
-  const hasVodafoneWallet = Boolean(platformClient?.vodafoneCashNumber);
+  const hasVodafoneWallet = Boolean(platformClient?.vodafoneCashNumber && String(platformClient.vodafoneCashNumber).trim());
 
   useEffect(() => {
     if (showNewSubModal) {
@@ -250,10 +250,11 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
   // Load stats, plans, platform info
   const loadBaseData = useCallback(async () => {
     try {
-      const [statsRes, plansRes, sessionRes] = await Promise.allSettled([
+      const [statsRes, plansRes, sessionRes, settingsRes] = await Promise.allSettled([
         customerSubscriptionsApi.getStats(),
         customerSubscriptionsApi.getPlans(),
         authApi.getSession(),
+        settingsApi.get(),
       ]);
 
       if (statsRes.status === 'fulfilled' && statsRes.value?.ok) {
@@ -262,8 +263,19 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
       if (plansRes.status === 'fulfilled' && plansRes.value?.ok) {
         setPlans(plansRes.value.plans || []);
       }
-      if (sessionRes.status === 'fulfilled' && sessionRes.value?.client) {
-        setPlatformClient(sessionRes.value.client);
+      const sessionClient = sessionRes.status === 'fulfilled' ? sessionRes.value?.client : null;
+      const merchantSettings = settingsRes.status === 'fulfilled' && settingsRes.value?.ok ? settingsRes.value.settings : null;
+      if (sessionClient || merchantSettings) {
+        setPlatformClient((prev: any) => ({
+          ...(prev || {}),
+          ...(sessionClient || {}),
+          ...(merchantSettings
+            ? {
+                vodafoneCashNumber: merchantSettings.vodafoneCashNumber ?? sessionClient?.vodafoneCashNumber ?? null,
+                vodafoneCashPaymentUrl: merchantSettings.vodafoneCashPaymentUrl ?? sessionClient?.vodafoneCashPaymentUrl ?? null,
+              }
+            : {}),
+        }));
       }
     } catch {
       // ignore

@@ -475,6 +475,8 @@ authRouter.get('/session', async (req: Request, res: Response) => {
         email: true,
         instapayHandle: true,
         instapayPaymentUrl: true,
+        vodafoneCashNumber: true,
+        vodafoneCashPaymentUrl: true,
         approvalStatus: true,
         isActive: true,
         webhookUrl: true,

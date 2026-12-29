@@ -673,12 +673,6 @@ export function CheckoutPayPage() {
     : '';
   const qrData = instaPayQrLink || checkout.recipientHandle;
   const qrIsDeepLink = Boolean(instaPayQrLink);
-  const trimmedDeepLink = (checkout.deepLinkUrl || '').trim();
-  const instaPayQrLink = /^https:\/\/ipn\.eg\/S\/[^/?#\s]+\/instapay\/[^/?#\s]+\/?$/i.test(trimmedDeepLink)
-    ? trimmedDeepLink
-    : '';
-  const qrData = instaPayQrLink || checkout.recipientHandle;
-  const qrIsDeepLink = Boolean(instaPayQrLink);
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=12&data=${encodeURIComponent(
     qrData
   )}`;
