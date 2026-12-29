@@ -248,9 +248,22 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
     const normalizedDigits = cleanDigits.startsWith('01') && cleanDigits.length === 11
       ? `2${cleanDigits}`
       : cleanDigits;
+    const invMetaMethod = String(inv.metadata?.paymentMethod || '').trim().toUpperCase();
+    const isBoth = Boolean(inv.transaction?.allowPaymentChoice || invMetaMethod === 'CUSTOMER_CHOICE');
+    const isVodafoneOnly = !isBoth && (inv.transaction?.paymentMethod === 'VODAFONE_CASH' || invMetaMethod === 'VODAFONE_CASH');
+    const methodLabelAr = isBoth
+      ? 'إنستاباي أو فودافون كاش'
+      : isVodafoneOnly
+        ? 'فودافون كاش'
+        : 'إنستاباي';
+    const methodLabelEn = isBoth
+      ? 'InstaPay or Vodafone Cash'
+      : isVodafoneOnly
+        ? 'Vodafone Cash'
+        : 'InstaPay';
     const msg = isRtl
-      ? `مرحباً ${inv.customerName || ''}،\nفاتورة رقم ${inv.invoiceNumber || ''} بمبلغ ${formatMoney(Number(inv.amountEgp || 0), true)}.\nيمكنك الدفع عبر إنستاباي أو فودافون كاش من الرابط التالي:\n${url}`
-      : `Hello ${inv.customerName || ''},\nYour invoice ${inv.invoiceNumber || ''} for ${formatMoney(Number(inv.amountEgp || 0), false)} is ready.\nPay securely here:\n${url}`;
+      ? `مرحباً ${inv.customerName || ''}،\nفاتورة رقم ${inv.invoiceNumber || ''} بمبلغ ${formatMoney(Number(inv.amountEgp || 0), true)}.\nيمكنك الدفع عبر ${methodLabelAr} من الرابط التالي:\n${url}`
+      : `Hello ${inv.customerName || ''},\nYour invoice ${inv.invoiceNumber || ''} for ${formatMoney(Number(inv.amountEgp || 0), false)} is ready.\nPay securely via ${methodLabelEn} here:\n${url}`;
     const encoded = encodeURIComponent(msg);
     return normalizedDigits ? `https://wa.me/${normalizedDigits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
   };
@@ -2341,8 +2354,20 @@ export function SubscriptionsPage({ showToast, subPath }: SubscriptionsPageProps
                           <FileText size={13} />
                           <span>{inv.invoiceNumber}</span>
                         </button>
-                        <div style={{ fontSize: '11px', color: textSecondary, marginTop: '2px' }}>
-                          {formatDate(inv.createdAt)}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
+                          <span style={{ fontSize: '11px', color: textSecondary }}>
+                            {formatDate(inv.createdAt)}
+                          </span>
+                          {(!inv.subscriptionId || inv.metadata?.oneTime) && (
+                            <span style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '6px', backgroundColor: isDark ? 'rgba(56, 189, 248, 0.14)' : '#e0f2fe', color: isDark ? '#7dd3fc' : '#0369a1' }}>
+                              {isRtl ? 'لمرة واحدة' : 'One-Time'}
+                            </span>
+                          )}
+                          {Number(inv.metadata?.cycles) > 1 && (
+                            <span style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '6px', backgroundColor: isDark ? 'rgba(168, 85, 247, 0.16)' : '#f3e8ff', color: isDark ? '#d8b4fe' : '#7e22ce' }}>
+                              {inv.metadata.cycles} {isRtl ? 'دورات' : 'cycles'}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td style={{ padding: '12px 16px' }}>

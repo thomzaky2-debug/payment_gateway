@@ -10,7 +10,9 @@ import {
   sendInvoiceReminder,
   getSubscriptionStats,
   hasMerchantInstaPay,
+  validateSubscriptionReturnUrl,
 } from '../services/subscriptionService.js'
+import { enqueueSubscriptionWebhookOutbox, extractPublicMetadata } from '../services/settlementService.js'
 import { toEgpCents } from '../lib/money.js'
 import { normalizeEgyptMobile } from '../lib/egyptMobile.js'
 import { runSubscriptionSchedulerCycle } from '../workers/subscriptionSchedulerWorker.js'
@@ -308,6 +310,23 @@ subscriptionRouter.post('/bulk', async (req: Request, res: Response) => {
               where: { id: sub.id, clientId: client.id, status: 'PAST_DUE' },
               data: { status: 'ACTIVE' },
             })
+            await enqueueSubscriptionWebhookOutbox(tx, client, 'subscription.invoice_paid', {
+              invoiceId: inv.id,
+              invoiceNumber: inv.invoiceNumber,
+              subscriptionId: sub.id,
+              customerName: inv.customerName,
+              customerEmail: inv.customerEmail,
+              amountEgp: inv.amountEgp,
+              paidAt: now.toISOString(),
+              transactionId: inv.transactionId,
+              sessionId: inv.sessionId,
+              paymentMethod: (inv as any).transaction?.paymentMethod ?? null,
+              billingPeriodStart: inv.billingPeriodStart?.toISOString?.() ?? null,
+              billingPeriodEnd: inv.billingPeriodEnd?.toISOString?.() ?? null,
+              nextBillingAt: sub.nextBillingAt?.toISOString?.() ?? null,
+              manual: true,
+              metadata: extractPublicMetadata(sub.metadata ?? inv.metadata),
+            }).catch(() => {})
           })
           affected++
         } else if (action === 'MARK_UNPAID' && inv.status !== 'PENDING') {
@@ -442,6 +461,17 @@ subscriptionRouter.patch('/:id', async (req: Request, res: Response) => {
     const existingMeta = existing.metadata && typeof existing.metadata === 'object' ? { ...(existing.metadata as Record<string, unknown>) } : {}
     let metadataChanged = false
 
+    if (body.returnUrl !== undefined) {
+      try {
+        const validReturnUrl = validateSubscriptionReturnUrl(body.returnUrl)
+        if (validReturnUrl) existingMeta.returnUrl = validReturnUrl
+        else delete existingMeta.returnUrl
+        metadataChanged = true
+      } catch (err: any) {
+        return res.status(400).json({ ok: false, error: err.message })
+      }
+    }
+
     if (body.vodafoneCashWallet !== undefined) {
       const rawWallet = body.vodafoneCashWallet ? String(body.vodafoneCashWallet).trim() : ''
       if (rawWallet) {
@@ -533,6 +563,13 @@ subscriptionRouter.patch('/:id/pause', async (req: Request, res: Response) => {
       data: { status: 'PAUSED' },
     })
 
+    await enqueueSubscriptionWebhookOutbox(db, client, 'subscription.paused', {
+      subscriptionId: updated.id,
+      customerEmail: updated.customerEmail,
+      status: updated.status,
+      metadata: extractPublicMetadata(updated.metadata),
+    }).catch(() => {})
+
     return res.json({ ok: true, subscription: updated })
   } catch (err) {
     return sendInternalError(res, err, 'Failed to pause subscription')
@@ -555,6 +592,13 @@ subscriptionRouter.patch('/:id/resume', async (req: Request, res: Response) => {
       where: { id },
       data: { status: 'ACTIVE', canceledAt: null },
     })
+
+    await enqueueSubscriptionWebhookOutbox(db, client, 'subscription.resumed', {
+      subscriptionId: updated.id,
+      customerEmail: updated.customerEmail,
+      status: updated.status,
+      metadata: extractPublicMetadata(updated.metadata),
+    }).catch(() => {})
 
     return res.json({ ok: true, subscription: updated })
   } catch (err) {
@@ -602,6 +646,14 @@ subscriptionRouter.delete('/:id', async (req: Request, res: Response) => {
       where: { id },
       data: { status: 'CANCELLED', canceledAt: new Date() },
     })
+
+    await enqueueSubscriptionWebhookOutbox(db, client, 'subscription.cancelled', {
+      subscriptionId: updated.id,
+      customerEmail: updated.customerEmail,
+      status: updated.status,
+      canceledAt: updated.canceledAt?.toISOString?.() ?? null,
+      metadata: extractPublicMetadata(updated.metadata),
+    }).catch(() => {})
 
     return res.json({ ok: true, subscription: updated })
   } catch (err) {
@@ -698,9 +750,10 @@ subscriptionRouter.post('/invoices/bulk', async (req: Request, res: Response) =>
     for (const inv of invoices) {
       if (action === 'MARK_PAID' && inv.status !== 'PAID') {
         await db.$transaction(async (tx) => {
-          await tx.customerInvoice.update({
+          const updatedInv = await tx.customerInvoice.update({
             where: { id: inv.id },
             data: { status: 'PAID', paidAt: now },
+            include: { subscription: true, transaction: true },
           })
           if (inv.transactionId) {
             await tx.transaction.updateMany({
@@ -720,6 +773,23 @@ subscriptionRouter.post('/invoices/bulk', async (req: Request, res: Response) =>
               data: { status: 'ACTIVE' },
             })
           }
+          await enqueueSubscriptionWebhookOutbox(tx, client, 'subscription.invoice_paid', {
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            subscriptionId: inv.subscriptionId,
+            customerName: inv.customerName,
+            customerEmail: inv.customerEmail,
+            amountEgp: inv.amountEgp,
+            paidAt: now.toISOString(),
+            transactionId: inv.transactionId,
+            sessionId: inv.sessionId,
+            paymentMethod: (updatedInv as any)?.transaction?.paymentMethod ?? null,
+            billingPeriodStart: inv.billingPeriodStart?.toISOString?.() ?? null,
+            billingPeriodEnd: inv.billingPeriodEnd?.toISOString?.() ?? null,
+            nextBillingAt: (updatedInv as any)?.subscription?.nextBillingAt?.toISOString?.() ?? null,
+            manual: true,
+            metadata: extractPublicMetadata((updatedInv as any)?.subscription?.metadata ?? inv.metadata),
+          }).catch(() => {})
         })
         affected++
       } else if (action === 'MARK_UNPAID' && inv.status !== 'PENDING') {
@@ -847,6 +917,23 @@ subscriptionRouter.post('/invoices/:id/mark-paid', async (req: Request, res: Res
           data: { status: 'ACTIVE' },
         })
       }
+      await enqueueSubscriptionWebhookOutbox(tx, client, 'subscription.invoice_paid', {
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        subscriptionId: inv.subscriptionId,
+        customerName: inv.customerName,
+        customerEmail: inv.customerEmail,
+        amountEgp: inv.amountEgp,
+        paidAt: now.toISOString(),
+        transactionId: inv.transactionId,
+        sessionId: inv.sessionId,
+        paymentMethod: (inv as any)?.transaction?.paymentMethod ?? null,
+        billingPeriodStart: inv.billingPeriodStart?.toISOString?.() ?? null,
+        billingPeriodEnd: inv.billingPeriodEnd?.toISOString?.() ?? null,
+        nextBillingAt: (inv as any)?.subscription?.nextBillingAt?.toISOString?.() ?? null,
+        manual: true,
+        metadata: extractPublicMetadata((inv as any)?.subscription?.metadata ?? inv.metadata),
+      }).catch(() => {})
       return inv
     })
 

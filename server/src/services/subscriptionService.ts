@@ -131,6 +131,8 @@ export async function createCustomerSubscription(
     chargeNow?: boolean
     upfrontCycles?: number
     returnUrl?: string | null
+    redirectUrl?: string | null
+    storeUrl?: string | null
     idempotencyKey?: string
     metadata?: any
   }
@@ -192,7 +194,7 @@ export async function createCustomerSubscription(
     }
   }
 
-  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl)
+  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl ?? data.redirectUrl ?? data.storeUrl)
   const rawUpfront = data.upfrontCycles !== undefined ? Number(data.upfrontCycles) : 1
   const upfrontCycles = Number.isFinite(rawUpfront) ? Math.min(36, Math.max(1, Math.trunc(rawUpfront))) : 1
   const shouldGenerateFirst = Boolean(data.generateFirstInvoiceNow ?? data.chargeNow ?? false)
@@ -237,7 +239,13 @@ export async function createCustomerSubscription(
 
   let finalAmountEgp = 0
   let finalBillingInterval = (data.billingInterval || 'MONTHLY').toUpperCase()
-  let finalIntervalDays = Number(data.intervalDays) || 30
+  const defaultIntervalDays =
+    finalBillingInterval === 'DAILY' ? 1 :
+    finalBillingInterval === 'WEEKLY' ? 7 :
+    finalBillingInterval === 'YEARLY' ? 365 : 30
+  let finalIntervalDays = data.intervalDays !== undefined && Number(data.intervalDays) > 0
+    ? Math.trunc(Number(data.intervalDays))
+    : defaultIntervalDays
   let finalPlanId: string | null = null
 
   if (data.planId) {
@@ -514,6 +522,7 @@ export async function generateInvoiceForSubscription(
       dueDate: invoice.dueDate,
       checkoutUrl,
       note: `${sub.description || sub.plan?.name || ''}${cycleSuffix}`.trim() || undefined,
+      paymentMethod: preferredMethod,
     })
 
     sendApplicationEmail({
@@ -540,6 +549,8 @@ export async function createOneTimeInvoice(
     dueInDays?: number
     description?: string
     returnUrl?: string | null
+    redirectUrl?: string | null
+    storeUrl?: string | null
     metadata?: any
   },
   now = new Date()
@@ -562,7 +573,7 @@ export async function createOneTimeInvoice(
   const rawDueDays = data.dueInDays !== undefined ? Number(data.dueInDays) : 7
   const dueInDays = Number.isFinite(rawDueDays) ? Math.min(90, Math.max(1, Math.trunc(rawDueDays))) : 7
   const dueDate = new Date(now.getTime() + dueInDays * 24 * 60 * 60 * 1000)
-  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl)
+  const validReturnUrl = validateSubscriptionReturnUrl(data.returnUrl ?? data.redirectUrl ?? data.storeUrl)
 
   const hasInstaPay = hasMerchantInstaPay(client)
   const hasVodafone = Boolean(client.vodafoneCashNumber && String(client.vodafoneCashNumber).trim())
@@ -736,6 +747,8 @@ export async function createOneTimeInvoice(
       dueDate,
       checkoutUrl,
       note: description || undefined,
+      paymentMethod: resolvedMethod,
+      oneTime: true,
     })
 
     sendApplicationEmail({
@@ -756,7 +769,7 @@ function effectiveReturnUrlForCreate(url: string | null): string | null {
 export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
   const invoice = await db.customerInvoice.findUnique({
     where: { id: invoiceId },
-    include: { client: true, subscription: true },
+    include: { client: true, subscription: true, transaction: true },
   })
 
   if (!invoice || (invoice.status !== 'PENDING' && invoice.status !== 'OVERDUE')) {
@@ -764,6 +777,16 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
   }
 
   const client = invoice.client
+  const invMetaMethod = String((invoice.metadata as any)?.paymentMethod || (invoice.subscription as any)?.metadata?.paymentMethod || '').trim().toUpperCase()
+  const tx = (invoice as any).transaction
+  const reminderPaymentMethod: 'CUSTOMER_CHOICE' | 'INSTAPAY' | 'VODAFONE_CASH' =
+    tx?.allowPaymentChoice || invMetaMethod === 'CUSTOMER_CHOICE'
+      ? 'CUSTOMER_CHOICE'
+      : tx?.paymentMethod === 'VODAFONE_CASH' || invMetaMethod === 'VODAFONE_CASH'
+        ? 'VODAFONE_CASH'
+        : 'INSTAPAY'
+  const isOneTime = !invoice.subscriptionId || Boolean((invoice.metadata as any)?.oneTime)
+
   const emailContent = renderReminderEmail({
     businessName: client.businessName,
     customerName: invoice.customerName,
@@ -771,6 +794,8 @@ export async function sendInvoiceReminder(invoiceId: string, now = new Date()) {
     amountEgp: invoice.amountEgp,
     dueDate: invoice.dueDate,
     checkoutUrl: invoice.sessionId ? resolveCheckoutUrl(invoice.sessionId) : (invoice.checkoutUrl || ''),
+    paymentMethod: reminderPaymentMethod,
+    oneTime: isOneTime,
   })
 
   await sendApplicationEmail({

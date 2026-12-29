@@ -652,6 +652,7 @@ test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, del
     instapayHandle: 'adv@instapay',
     vodafoneCashNumber: '01012345678',
     vodafoneCashPaymentUrl: null,
+    webhookUrl: 'https://adv.example/webhook',
   }
   const sub = {
     id: 'sub_adv_1',
@@ -675,6 +676,7 @@ test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, del
   const transactions = new Map<string, any>()
   const plans = new Map<string, any>([['plan_adv_1', { id: 'plan_adv_1', clientId: merchant.id, name: 'Plus' }]])
   const txUpdates: any[] = []
+  const webhooks: any[] = []
   let subRestored = false
   let subDeleted = false
 
@@ -767,7 +769,10 @@ test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, del
     }
     return { count }
   }
-  ;(db.webhookLog as any).create = async ({ data }: any) => data
+  ;(db.webhookLog as any).create = async ({ data }: any) => {
+    webhooks.push(data)
+    return data
+  }
   ;(db as any).$transaction = async (cb: any) => cb(db)
 
   const app = express()
@@ -806,12 +811,15 @@ test('subscription routes support edit, on-demand invoice, mark-paid/unpaid, del
     const invBody = await invRes.json() as any
     assert.equal(invBody.transaction.paymentMethod, 'VODAFONE_CASH')
 
-    // 3. Mark paid restores PAST_DUE subscription and confirms pending tx
+    // 3. Mark paid restores PAST_DUE subscription, confirms pending tx, and emits subscription.invoice_paid (manual: true)
     const paidRes = await fetch(`${base}/invoices/${invBody.invoice.id}/mark-paid`, { method: 'POST', headers })
     assert.equal(paidRes.status, 200)
     assert.equal(invoices.get(invBody.invoice.id).status, 'PAID')
     assert.equal(subRestored, true)
     assert.equal(txUpdates.at(-1).data.status, 'CONFIRMED')
+    const paidWebhook = webhooks.find((w) => w.event === 'subscription.invoice_paid')
+    assert.ok(paidWebhook, 'dashboard mark-paid must enqueue subscription.invoice_paid webhook')
+    assert.equal(JSON.parse(paidWebhook.payload).data.manual, true)
 
     // 4. Voiding a second pending invoice rejects its transaction
     const invRes2 = await fetch(`${base}/sub_adv_1/invoice`, { method: 'POST', headers })
@@ -998,4 +1006,36 @@ test('confirmOrdinaryCheckout auto-learns customer InstaPay/Vodafone Cash accoun
     ;(db.customerSubscription as any).updateMany = orig.subUpdateMany
     ;(db.webhookLog as any).create = orig.whCreate
   }
+})
+
+test('invoice and reminder emails match the exact payment method(s) enabled on the invoice', async () => {
+  const { renderInvoiceEmail, renderReminderEmail } = await import('../views/subscriptionEmail.js')
+  const base = {
+    businessName: 'ZXC',
+    customerName: 'Nariman Azoz',
+    invoiceNumber: 'INV-20261229-2B39C3',
+    amountEgp: 1,
+    dueDate: new Date('2027-01-28T00:00:00Z'),
+    checkoutUrl: 'https://nilepay.runasp.net/pay/sess_vf',
+  }
+
+  const vfInv = renderInvoiceEmail({ ...base, paymentMethod: 'VODAFONE_CASH' })
+  assert.match(vfInv.html, /Vodafone Cash/)
+  assert.match(vfInv.html, /Pay via Vodafone Cash Now/)
+  assert.match(vfInv.html, /#E60000/)
+  assert.doesNotMatch(vfInv.html, /instapay/i)
+  assert.doesNotMatch(vfInv.text, /instapay/i)
+
+  const vfRem = renderReminderEmail({ ...base, paymentMethod: 'VODAFONE_CASH' })
+  assert.match(vfRem.html, /Complete Payment via Vodafone Cash/)
+  assert.doesNotMatch(vfRem.html, /instapay/i)
+  assert.doesNotMatch(vfRem.text, /instapay/i)
+
+  const choiceInv = renderInvoiceEmail({ ...base, paymentMethod: 'CUSTOMER_CHOICE', oneTime: true })
+  assert.match(choiceInv.html, /InstaPay or Vodafone Cash/)
+  assert.match(choiceInv.html, /Pay Invoice Now/)
+  assert.doesNotMatch(choiceInv.html, /recurring subscription invoice/i)
+
+  const ipInv = renderInvoiceEmail({ ...base, paymentMethod: 'INSTAPAY' })
+  assert.match(ipInv.html, /Pay via InstaPay Now/)
 })

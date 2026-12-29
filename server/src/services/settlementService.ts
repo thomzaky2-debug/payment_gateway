@@ -166,7 +166,8 @@ async function reconcileLinkedCustomerInvoice(txDb: any, transaction: any, clien
 
     // Auto-learn the customer's verified payment account on first confirmed payment
     if (sub && isRealSender) {
-      if (transaction.paymentMethod === 'INSTAPAY' && !sub.senderHandle) {
+      const existingInstaPay = typeof sub.senderHandle === 'string' ? sub.senderHandle.trim().toLowerCase() : ''
+      if (transaction.paymentMethod === 'INSTAPAY' && (!existingInstaPay || existingInstaPay === 'pending@instapay')) {
         subUpdateData.senderHandle = rawSender
       } else if (transaction.paymentMethod === 'VODAFONE_CASH') {
         const currentMeta =

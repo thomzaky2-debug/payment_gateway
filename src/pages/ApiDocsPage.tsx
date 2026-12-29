@@ -2008,7 +2008,7 @@ curl -X POST "http://localhost:8080/webhooks/nilepay" \\
                     <span style={{ fontSize: '12px', fontWeight: 700, color: textSecondary }}>cURL — Create Subscription (Upfront 3 Cycles)</span>
                     <button
                       type="button"
-                      onClick={() => copyText(`curl -X POST ${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions \\
+                      onClick={() => copyToClipboard(`curl -X POST ${apiOrigin || 'https://nilepay-api-v2.runasp.net'}/api/v1/subscriptions \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: sub_user_42_plan_pro_1" \\
